@@ -1,0 +1,141 @@
+.brand img {
+  width: 130px;
+  height: auto;
+  display: block;
+}
+
+.calendar {
+  padding: 16px clamp(12px, 3vw, 24px) 0;
+  border: 1px solid #70503555;
+  border-radius: 9px;
+  background: #fffaf1;
+}
+
+.calendar-head, .party-row, .stepper, .month-controls {
+  display: flex;
+  align-items: center;
+}
+
+.calendar-head, .party-row {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.calendar-head h2 {
+  margin: 0;
+  font: 26px var(--serif);
+  letter-spacing: -.045em;
+}
+
+.calendar-head h2::first-letter, .chosen-date::first-letter {
+  text-transform: uppercase;
+}
+
+.month-controls, .stepper {
+  gap: 6px;
+}
+
+.calendar button, .stepper button {
+  color: var(--ink);
+  padding: 0;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-controls button, .stepper button {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #70503550;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.calendar-grid {
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+
+.weekday {
+  font-size: 12px;
+  color: var(--wood);
+  padding: 6px 0;
+}
+
+.calendar-grid button {
+  width: 100%;
+  min-height: 42px;
+  position: relative;
+  border: 0;
+}
+
+.calendar-grid button:not(:disabled):hover, .stepper button:not(:disabled):hover,
+.month-controls button:not(:disabled):hover {
+  background: #eadfc9;
+}
+
+.calendar-grid button[aria-pressed="true"],
+.calendar-grid button[aria-pressed="true"]:hover {
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+.calendar-grid button[aria-current="date"]::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 2px);
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.calendar button:disabled, .stepper button:disabled {
+  opacity: .32;
+  cursor: default;
+}
+
+.chosen-date {
+  padding: 12px 0;
+  margin: 0;
+  border-top: 1px solid #70503530;
+  color: var(--wood);
+  font-size: 14px;
+}
+
+.party-row {
+  padding: 16px 0 0;
+}
+
+.party-row small {
+  display: block;
+  margin-top: 3px;
+  color: var(--graphite);
+}
+
+.stepper output {
+  min-width: 2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.spread:has(.calendar) {
+  align-items: start;
+  padding-top: clamp(28px, 4vw, 56px);
+}
+
+.spread:has(.calendar) h1 {
+  font-size: clamp(48px, 5.2vw, 76px);
+  margin: 15px 0;
+}
+
+.spread:has(.calendar) h1 br { display: none; }
+.spread:has(.calendar) h1 em::before { content: " "; }
+.spread:has(.calendar) figure { align-self: start; }
+@media (max-width: 760px) {
+  .brand img { width: 104px; }
+  .calendar-grid button { min-height: 44px; }
+}

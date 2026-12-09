@@ -1,0 +1,9 @@
+.quote-request {margin:16px 0}
+.quote-request summary,.quote-card summary {cursor:pointer;color:var(--wood);font-weight:600}
+.quote-form,.quote-item {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.quote-form p {overflow-wrap:anywhere}
+.quote-card {margin:12px 0}
+.quote-card summary span {display:inline-block;margin-left:12px;text-transform:capitalize;font-size:14px}
+.quote-item {grid-template-columns:minmax(140px,2fr) 1fr 1fr auto;align-items:end}
+.quote-item input {min-width:0}
+@media(max-width:650px){.quote-item,.quote-form{grid-template-columns:1fr}.quote-item{padding-bottom:12px;border-bottom:1px solid #d9cebd}}

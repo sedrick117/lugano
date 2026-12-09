@@ -1,0 +1,8 @@
+.env
+.local/
+node_modules/
+dist/
+*.exe
+whatsapp-bridge/auth_info/
+whatsapp-php/mensajes.log
+

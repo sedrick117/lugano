@@ -99,7 +99,7 @@ export function EventsCarousel({ onReserveDate }: { onReserveDate: (isoDate: str
             <span>{current.zone}</span>
             <span>{current.capacity}</span>
             <span className="event-toggle-label">
-              {expanded ? 'Ocultar detalles ⌃' : 'Ver más información ⌄'}
+              {expanded ? 'Ocultar detalles' : 'Ver más información'}
             </span>
           </div>
         </button>

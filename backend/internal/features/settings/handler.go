@@ -27,7 +27,7 @@ func reply(w http.ResponseWriter, v any, err error, status int) {
 		case errors.Is(err, ErrNotFound):
 			status = 404
 			msg = err.Error()
-		case errors.Is(err, ErrConflict):
+		case errors.Is(err, ErrConflict), errors.Is(err, ErrSeatsInUse):
 			status = 409
 			msg = err.Error()
 		default:
@@ -97,7 +97,7 @@ func (a API) Routes(mux *http.ServeMux, admin *auth.Admin) {
 			return
 		}
 		actor, _ := auth.UserFromContext(r.Context())
-		t, err := AddTable(r.Context(), a.Pool, actor, in.ID, in.Zona)
+		t, err := AddTable(r.Context(), a.Pool, actor, in)
 		reply(w, t, err, 201)
 	}))
 
@@ -107,15 +107,14 @@ func (a API) Routes(mux *http.ServeMux, admin *auth.Admin) {
 			reply(w, nil, ErrInvalid, 400)
 			return
 		}
-		var in struct {
-			Zona string `json:"zona"`
-		}
+		var in Table
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&in) != nil {
 			reply(w, nil, ErrInvalid, 400)
 			return
 		}
+		in.ID = int16(id)
 		actor, _ := auth.UserFromContext(r.Context())
-		t, err := UpdateTableZone(r.Context(), a.Pool, actor, int16(id), in.Zona)
+		t, err := UpdateTable(r.Context(), a.Pool, actor, in)
 		reply(w, t, err, 200)
 	}))
 

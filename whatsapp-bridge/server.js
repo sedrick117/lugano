@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { rm } from 'node:fs/promises';
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
@@ -12,10 +13,16 @@ const PORT = Number(process.env.PORT || process.env.WA_BRIDGE_PORT || 3001);
 const HOST = process.env.WA_BRIDGE_HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const WEBHOOK_URL = process.env.WA_WEBHOOK_URL || 'http://127.0.0.1:8000/webhook.php';
 const AUTH_DIR = process.env.WA_AUTH_DIR || './auth_info';
+// Si existe, toda orden al puente debe traer este token (cabecera X-Bridge-Token o ?token=).
+const TOKEN = (process.env.WA_BRIDGE_TOKEN || '').trim();
 
 let sock = null;
 let connectionState = 'connecting';
 let latestQrDataUrl = null;
+// Cada socket nuevo sube la generación; los eventos de sockets viejos se ignoran.
+let generation = 0;
+// Solicitud pendiente de código de vinculación para cambiar el número del bot.
+let pairing = null;
 
 function formatJid(phone) {
   const digits = String(phone).replace(/\D/g, '');
@@ -34,15 +41,24 @@ async function resolveJid(phone) {
   } else {
     candidates.push(digits);
   }
+  // Si WhatsApp responde que ningún formato existe, el número no tiene cuenta:
+  // se avisa como error en lugar de "enviar" a un destino que nadie recibe.
+  let answered = false;
   for (const c of candidates) {
     try {
       const [info] = await sock.onWhatsApp(c);
+      answered = true;
       if (info?.exists && info?.jid) {
         return info.jid;
       }
     } catch {
-      // fallback al formato estándar
+      // sin respuesta de WhatsApp: se intenta el formato estándar
     }
+  }
+  if (answered) {
+    const err = new Error('Ese número no tiene WhatsApp');
+    err.status = 422;
+    throw err;
   }
   return formatJid(candidates[0]);
 }
@@ -75,6 +91,7 @@ async function forwardToWebhook(payload) {
 }
 
 async function startWhatsApp() {
+  const myGen = ++generation;
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
 
@@ -88,26 +105,41 @@ async function startWhatsApp() {
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (myGen !== generation) return;
     if (qr) {
       connectionState = 'qr_ready';
       latestQrDataUrl = await QRCode.toDataURL(qr);
-      console.log('\nEscanea este QR con tu WhatsApp (o abre http://localhost:' + PORT + '/qr):');
-      qrcodeTerminal.generate(qr, { small: true });
+      if (pairing && !pairing.sent) {
+        pairing.sent = true;
+        try {
+          const code = await sock.requestPairingCode(pairing.phone);
+          pairing.resolve(code);
+        } catch (err) {
+          pairing.reject(err);
+        }
+      } else {
+        console.log('\nEscanea este QR con tu WhatsApp (o abre http://localhost:' + PORT + '/qr):');
+        qrcodeTerminal.generate(qr, { small: true });
+      }
     }
 
     if (connection === 'open') {
       connectionState = 'connected';
       latestQrDataUrl = null;
+      pairing = null;
       console.log('[WhatsApp] Conectado como:', sock.user?.id || 'desconocido');
     }
 
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
-      const shouldReconnect = code !== DisconnectReason.loggedOut;
-      connectionState = shouldReconnect ? 'reconnecting' : 'logged_out';
-      console.log(`[WhatsApp] Conexión cerrada (código ${code}). Reconectar: ${shouldReconnect}`);
-      if (shouldReconnect) {
-        setTimeout(startWhatsApp, 3000);
+      const loggedOut = code === DisconnectReason.loggedOut;
+      connectionState = loggedOut ? 'logged_out' : 'reconnecting';
+      console.log(`[WhatsApp] Conexión cerrada (código ${code}).`);
+      if (loggedOut) {
+        // La sesión se cerró desde el teléfono: se limpia y se ofrece un QR nuevo.
+        await resetSession();
+      } else {
+        setTimeout(() => myGen === generation && startWhatsApp(), 3000);
       }
     }
   });
@@ -131,6 +163,32 @@ async function startWhatsApp() {
       await forwardToWebhook(payload);
     }
   });
+}
+
+// resetSession borra la sesión vinculada y arranca un socket nuevo sin número.
+async function resetSession() {
+  const old = sock;
+  generation++;
+  sock = null;
+  connectionState = 'connecting';
+  latestQrDataUrl = null;
+  try {
+    await old?.logout();
+  } catch {
+    // ya estaba cerrada
+  }
+  try {
+    old?.end?.(undefined);
+  } catch {
+    // ignorado
+  }
+  await rm(AUTH_DIR, { recursive: true, force: true });
+  await startWhatsApp();
+}
+
+function authorized(req, url) {
+  if (!TOKEN) return true;
+  return req.headers['x-bridge-token'] === TOKEN || url.searchParams.get('token') === TOKEN;
 }
 
 function readJsonBody(req) {
@@ -159,11 +217,16 @@ function sendJson(res, status, data) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);
 
+  if (!authorized(req, url)) {
+    return sendJson(res, 401, { ok: false, error: 'Token del puente inválido' });
+  }
+
   if (req.method === 'GET' && url.pathname === '/status') {
     return sendJson(res, 200, {
+      ok: true,
       state: connectionState,
-      user: sock?.user || null,
-      webhookUrl: WEBHOOK_URL,
+      user: connectionState === 'connected' ? sock?.user || null : null,
+      qr: connectionState === 'connected' ? null : latestQrDataUrl,
     });
   }
 
@@ -180,6 +243,35 @@ const server = http.createServer(async (req, res) => {
     );
   }
 
+  // Cambia el número del bot: borra la sesión y pide un código de 8 caracteres
+  // que se escribe en WhatsApp › Dispositivos vinculados › Vincular con número.
+  if (req.method === 'POST' && url.pathname === '/pair') {
+    try {
+      const body = await readJsonBody(req);
+      const phone = String(body.phone || '').replace(/\D/g, '');
+      if (phone.length < 10) return sendJson(res, 400, { ok: false, error: 'Número inválido' });
+      const code = await new Promise((resolve, reject) => {
+        pairing = { phone, sent: false, resolve, reject };
+        setTimeout(() => reject(new Error('WhatsApp tardó demasiado en generar el código')), 40000);
+        resetSession().catch(reject);
+      });
+      const pretty = String(code).match(/.{1,4}/g)?.join('-') || code;
+      return sendJson(res, 200, { ok: true, code: pretty });
+    } catch (err) {
+      pairing = null;
+      return sendJson(res, 502, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/logout') {
+    try {
+      await resetSession();
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
   if (req.method === 'POST' && url.pathname === '/send') {
     if (connectionState !== 'connected' || !sock) {
       return sendJson(res, 503, { ok: false, error: 'WhatsApp no conectado', state: connectionState });
@@ -194,7 +286,7 @@ const server = http.createServer(async (req, res) => {
       const result = await sock.sendMessage(jid, { text });
       return sendJson(res, 200, { ok: true, id: result?.key?.id || null, to: jid });
     } catch (err) {
-      return sendJson(res, 500, { ok: false, error: err.message });
+      return sendJson(res, err.status || 500, { ok: false, error: err.message });
     }
   }
 

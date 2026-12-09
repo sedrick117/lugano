@@ -13,17 +13,21 @@ func (s Service) Availability(ctx context.Context, day string, guests int) (Avai
 	if !s.validDay(day, guests) {
 		return result, ErrInvalid
 	}
-	cfg,err:=s.config(ctx);if err!=nil{return result,err};result.Total=result.Tables*cfg.Unit
+	cfg, err := s.config(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.Total = result.Tables * cfg.Unit
 	for _, hour := range cfg.Hours {
 		start := s.start(day, hour)
 		if !start.After(s.Now()) {
 			continue
 		}
-		free, err := s.Store.Free(ctx, start)
+		floor, err := s.Store.Floor(ctx, start)
 		if err != nil {
 			return result, err
 		}
-		if free >= result.Tables {
+		if SuggestTables(floor, guests) != nil {
 			result.Hours = append(result.Hours, hour)
 		}
 	}

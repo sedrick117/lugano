@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { formatDateShort, formatTime12 } from '../../shared/format'
+import { formatDateShort, formatMoney, formatTime12 } from '../../shared/format'
 import type { PaymentItem, Reservation } from './types'
 
 const paymentStates: Record<string, string> = {
@@ -12,6 +12,24 @@ const paymentStates: Record<string, string> = {
   refunded: 'Reembolsado',
   charged_back: 'Contracargo',
   in_mediation: 'En mediación',
+  expired: 'Vencido',
+}
+
+const methods: Record<string, string> = {
+  stripe: 'Tarjeta',
+  demo: 'Pago de prueba',
+  manual: 'Manual',
+  efectivo: 'Efectivo',
+}
+
+const tone: Record<string, string> = {
+  approved: 'confirmada',
+  pending: 'apartado',
+  in_process: 'apartado',
+  rejected: 'rechazada',
+  refunded: 'vencido',
+  expired: 'vencido',
+  cancelled: 'vencido',
 }
 
 export function PaymentsView({
@@ -55,7 +73,7 @@ export function PaymentsView({
   }, [reservas, statusFilter, q])
 
   async function refund(paymentId: string, cliente: string) {
-    if (!confirm(`¿Emitir reembolso para el pago ${paymentId} de ${cliente}? Se cancelará la reservación y se liberarán las mesas.`)) {
+    if (!confirm(`¿Reembolsar el pago de ${cliente}? Se cancela la reservación y se liberan sus mesas.`)) {
       return
     }
     setBusyId(paymentId)
@@ -67,7 +85,7 @@ export function PaymentsView({
       })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || 'No se pudo emitir el reembolso.')
-      setMsg(`Reembolso emitido para ${paymentId}.`)
+      setMsg(`Reembolso emitido para ${cliente}`)
       await onUpdated?.()
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'No se pudo emitir el reembolso.')
@@ -80,18 +98,20 @@ export function PaymentsView({
     <>
       <div className="section-head">
         <div>
-          <h2>Pagos y conciliación</h2>
-          <p className="muted-sub">{items.length} movimientos registrados</p>
+          <h2>Conciliación</h2>
+          <p className="muted-sub">
+            {items.length} movimientos · {formatMoney(items.filter(i => i.estado === 'approved').reduce((n, i) => n + i.importe, 0))} aprobados
+          </p>
         </div>
       </div>
 
       <div className="filters">
         <label>
-          Buscar por cliente, folio o referencia
-          <input type="search" placeholder="Nombre, folio o ID" value={q} onChange={e => setQ(e.target.value)} />
+          Buscar
+          <input type="search" placeholder="Cliente, folio o referencia" value={q} onChange={e => setQ(e.target.value)} />
         </label>
         <label>
-          Estado del pago
+          Estado
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
             <option value="">Todos los estados</option>
             {Object.entries(paymentStates).map(([k, v]) => (
@@ -108,51 +128,52 @@ export function PaymentsView({
 
       {items.length ? (
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table pay-table">
             <thead>
               <tr>
-                <th>Referencia</th>
                 <th>Cliente</th>
-                <th>Fecha servicio</th>
-                <th>Estado / Método</th>
+                <th>Servicio</th>
+                <th>Estado</th>
                 <th className="num">Importe</th>
-                <th>Acciones</th>
+                <th aria-label="Acciones" />
               </tr>
             </thead>
             <tbody>
               {items.map(item => (
                 <tr key={item.id + '-' + item.folio}>
-                  <td data-label="Referencia">
-                    <code>{item.id}</code>
-                    {item.referencia && <div className="muted-sub">Ref: {item.referencia}</div>}
-                  </td>
                   <td data-label="Cliente">
                     <strong>{item.cliente}</strong>
-                    <div className="muted-sub">Folio {item.folio.slice(0, 8)}…</div>
+                    <div className="pay-ref" title={item.id}>
+                      Folio {item.folio.slice(0, 8).toUpperCase()} · {item.id}
+                    </div>
                   </td>
-                  <td data-label="Fecha de servicio">
-                    {formatDateShort(item.inicio)} · {formatTime12(item.inicio)}
+                  <td data-label="Servicio" className="nowrap">
+                    {formatDateShort(item.inicio)}
+                    <div className="muted-sub">{formatTime12(item.inicio)}</div>
                   </td>
                   <td data-label="Estado">
-                    {paymentStates[item.estado] || item.estado}
-                    {item.metodo ? ` · ${item.metodo}` : ''}
-                    {item.incidencia ? ` · ${item.incidencia}` : ''}
+                    <span className={`status-pill status-${tone[item.estado] || 'vencido'}`}>
+                      <span className="status-dot" aria-hidden="true" />
+                      {paymentStates[item.estado] || item.estado}
+                    </span>
+                    <div className="muted-sub">
+                      {methods[item.metodo || ''] || item.metodo || '—'}
+                      {item.incidencia ? ` · ${item.incidencia}` : ''}
+                    </div>
                   </td>
-                  <td className="num" data-label="Importe">
-                    {item.importe.toLocaleString('es-MX')} {item.moneda}
+                  <td className="num nowrap" data-label="Importe">
+                    {formatMoney(item.importe)}
                   </td>
-                  <td data-label="Acciones">
-                    {item.estado === 'approved' ? (
+                  <td className="num" data-label="Acciones">
+                    {item.estado === 'approved' && (
                       <button
                         type="button"
-                        className="danger-action"
+                        className="quiet-danger"
                         disabled={busyId === item.id}
                         onClick={() => void refund(item.id, item.cliente)}
                       >
-                        {busyId === item.id ? 'Reembolsando…' : 'Emitir reembolso'}
+                        {busyId === item.id ? 'Reembolsando…' : 'Reembolsar'}
                       </button>
-                    ) : (
-                      <span className="muted-sub">—</span>
                     )}
                   </td>
                 </tr>

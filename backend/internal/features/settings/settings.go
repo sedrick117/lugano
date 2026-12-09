@@ -41,9 +41,16 @@ type AdminConfig struct {
 }
 
 type Table struct {
-	ID   int16  `json:"id"`
-	Zona string `json:"zona"`
+	ID     int16  `json:"id"`
+	Zona   string `json:"zona"`
+	Sillas int16  `json:"sillas"`
+	Forma  string `json:"forma"`
+	X      *int16 `json:"x"`
+	Y      *int16 `json:"y"`
 }
+
+// ErrSeatsInUse evita quitar sillas a una mesa con una reservación vigente más grande.
+var ErrSeatsInUse = errors.New("Hay una reservación vigente en esa mesa con más personas que las sillas nuevas.")
 
 type AuditEntry struct {
 	ID        int64     `json:"id"`
@@ -148,7 +155,7 @@ func UpdateConfig(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUse
 }
 
 func ListTables(ctx context.Context, pool *pgxpool.Pool) ([]Table, error) {
-	rows, err := pool.Query(ctx, `SELECT id, zone FROM dining_tables ORDER BY id`)
+	rows, err := pool.Query(ctx, `SELECT id, zone, seats, shape, pos_x, pos_y FROM dining_tables ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +163,7 @@ func ListTables(ctx context.Context, pool *pgxpool.Pool) ([]Table, error) {
 	out := make([]Table, 0)
 	for rows.Next() {
 		var t Table
-		if err := rows.Scan(&t.ID, &t.Zona); err != nil {
+		if err := rows.Scan(&t.ID, &t.Zona, &t.Sillas, &t.Forma, &t.X, &t.Y); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -164,43 +171,82 @@ func ListTables(ctx context.Context, pool *pgxpool.Pool) ([]Table, error) {
 	return out, rows.Err()
 }
 
-func AddTable(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, id int16, zone string) (Table, error) {
-	zone = strings.TrimSpace(zone)
-	if id < 1 || id > 200 || zone == "" || utf8.RuneCountInString(zone) > 60 {
+var tableShapes = map[string]bool{"cuadrada": true, "redonda": true, "larga": true}
+
+// normalizeTable valida una mesa y completa valores por omisión.
+func normalizeTable(t Table) (Table, error) {
+	t.Zona = strings.TrimSpace(t.Zona)
+	if t.Sillas == 0 {
+		t.Sillas = 4
+	}
+	if t.Forma == "" {
+		t.Forma = "cuadrada"
+	}
+	if t.ID < 1 || t.ID > 200 || t.Zona == "" || utf8.RuneCountInString(t.Zona) > 60 || t.Sillas < 1 || t.Sillas > 12 || !tableShapes[t.Forma] {
 		return Table{}, ErrInvalid
 	}
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	if (t.X == nil) != (t.Y == nil) || (t.X != nil && (*t.X < 0 || *t.X > 7 || *t.Y < 0 || *t.Y > 5)) {
+		return Table{}, ErrInvalid
+	}
+	return t, nil
+}
+
+func describeTable(t Table) string {
+	return fmt.Sprintf("%s · %d sillas · %s", t.Zona, t.Sillas, t.Forma)
+}
+
+func AddTable(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, in Table) (Table, error) {
+	t, err := normalizeTable(in)
+	if err != nil {
+		return Table{}, err
+	}
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dining_tables WHERE id=$1)`, id).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dining_tables WHERE id=$1)`, t.ID).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {
 			return ErrConflict
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO dining_tables(id, zone) VALUES($1, $2)`, id, zone); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO dining_tables(id, zone, seats, shape, pos_x, pos_y) VALUES($1,$2,$3,$4,$5,$6)`, t.ID, t.Zona, t.Sillas, t.Forma, t.X, t.Y); err != nil {
 			return err
 		}
-		return auth.LogOperation(ctx, tx, actor.Usuario, "agregar_mesa", fmt.Sprintf("mesa-%d", id), zone)
+		return auth.LogOperation(ctx, tx, actor.Usuario, "agregar_mesa", fmt.Sprintf("mesa-%d", t.ID), describeTable(t))
 	})
-	return Table{ID: id, Zona: zone}, err
+	return t, err
 }
 
-func UpdateTableZone(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, id int16, zone string) (Table, error) {
-	zone = strings.TrimSpace(zone)
-	if id < 1 || zone == "" || utf8.RuneCountInString(zone) > 60 {
-		return Table{}, ErrInvalid
+// UpdateTable cambia zona, sillas, forma o posición de una mesa. Si hay
+// reservaciones vigentes en esa mesa con más personas que las sillas nuevas,
+// el cambio se rechaza.
+func UpdateTable(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, in Table) (Table, error) {
+	t, err := normalizeTable(in)
+	if err != nil {
+		return Table{}, err
 	}
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE dining_tables SET zone=$2 WHERE id=$1`, id, zone)
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var short bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM reservations r
+			WHERE $1 = ANY(r.table_ids) AND r.starts_at > now() - interval '3 hours'
+			  AND (r.status = 'confirmada' OR (r.status = 'apartado' AND r.expires_at > now()))
+			  AND r.guests > (SELECT COALESCE(sum(CASE WHEN d.id = $1 THEN $2 ELSE d.seats END), 0) FROM dining_tables d WHERE d.id = ANY(r.table_ids))
+		)`, t.ID, t.Sillas).Scan(&short); err != nil {
+			return err
+		}
+		if short {
+			return ErrSeatsInUse
+		}
+		tag, err := tx.Exec(ctx, `UPDATE dining_tables SET zone=$2, seats=$3, shape=$4, pos_x=$5, pos_y=$6 WHERE id=$1`, t.ID, t.Zona, t.Sillas, t.Forma, t.X, t.Y)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return auth.LogOperation(ctx, tx, actor.Usuario, "editar_zona_mesa", fmt.Sprintf("mesa-%d", id), zone)
+		return auth.LogOperation(ctx, tx, actor.Usuario, "editar_mesa", fmt.Sprintf("mesa-%d", t.ID), describeTable(t))
 	})
-	return Table{ID: id, Zona: zone}, err
+	return t, err
 }
 
 func DeleteTable(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, id int16) error {

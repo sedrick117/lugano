@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { dayKey, formatDateShort, formatMoney, formatSlot12, formatTime12 } from '../../shared/format'
 import { states } from '../booking/Receipt'
-import { formatOccasion } from '../booking/occasions'
+import { formatOccasion, occasionOptions } from '../booking/occasions'
 import type { Reservation, TableDetail } from './types'
 
 const paymentStates: Record<string, string> = {
@@ -14,6 +14,18 @@ const paymentStates: Record<string, string> = {
   refunded: 'Reembolsado',
   charged_back: 'Contracargo',
   in_mediation: 'En mediación',
+}
+
+export function TableChips({ ids }: { ids: number[] }) {
+  return (
+    <span className="table-chips" aria-label={(ids.length === 1 ? 'Mesa ' : 'Mesas ') + ids.join(', ')}>
+      {ids.map(id => (
+        <span key={id} className="table-chip" aria-hidden="true">
+          {id}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 export function StatusBadge({ estado, incidencia }: { estado: string; incidencia?: string }) {
@@ -33,18 +45,27 @@ export function ReservationRow({
   horarios = [],
   mesasDetalle = [],
   canManualPayment = false,
+  isOwner = false,
   onUpdated,
 }: {
   r: Reservation
   horarios?: string[]
   mesasDetalle?: TableDetail[]
   canManualPayment?: boolean
+  isOwner?: boolean
   onUpdated?: () => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
-  const [mode, setMode] = useState<'none' | 'mesas' | 'reprogramar' | 'cobro'>('none')
+  const [mode, setMode] = useState<'none' | 'mesas' | 'reprogramar' | 'cobro' | 'editar'>('none')
+  const [edit, setEdit] = useState({
+    nombre: r.nombre,
+    telefono: r.telefono || '',
+    personas: r.personas,
+    ocasion: r.ocasion || 'regular',
+    notas: r.notas || '',
+  })
   const [pickedTables, setPickedTables] = useState<number[]>(r.mesas)
   const [newDay, setNewDay] = useState(() => dayKey(r.inicio))
   const [newHour, setNewHour] = useState(() => {
@@ -52,6 +73,9 @@ export function ReservationRow({
     return horarios[0] || match?.[1] || '19:00'
   })
   const [metodo, setMetodo] = useState('efectivo')
+  const [notifyClient, setNotifyClient] = useState(true)
+  const changeDone = (what: string) =>
+    r.estado !== 'confirmada' ? what + '.' : notifyClient && r.telefono ? what + ' y avisamos al cliente.' : what + '. El cliente no recibió aviso.'
   const [referencia, setReferencia] = useState('')
 
   const occasionText = formatOccasion(r.ocasion)
@@ -103,8 +127,8 @@ export function ReservationRow({
         <span>
           <b>{r.nombre}</b>
           <small>
-            {r.personas} {r.personas === 1 ? 'persona' : 'personas'} ·{' '}
-            {r.mesas.length === 1 ? 'Mesa' : 'Mesas'} {r.mesas.join(', ')}
+            <TableChips ids={r.mesas} />
+            {r.personas} {r.personas === 1 ? 'persona' : 'personas'}
             {hasFinance ? ` · ${formatMoney(r.total!)}` : ''}
             {occasionText ? ` · ${occasionText}` : ''}
           </small>
@@ -113,18 +137,21 @@ export function ReservationRow({
           <StatusBadge estado={r.estado} incidencia={r.incidencia} />
           <span className="attention-flags">
             {r.llegada && (
-              <span className="attention-flag flag-arrived">
-                Llegó {formatTime12(r.llegada)}
+              <span className="attention-flag flag-arrived" title="El código QR ya se usó y no sirve para otra entrada">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7" /></svg>
+                Entró {formatTime12(r.llegada)}
               </span>
             )}
             {allergyNote && <span className="attention-flag flag-allergy">Alergia</span>}
-            {occasionText && <span className="attention-flag flag-occasion">Ocasión especial</span>}
           </span>
         </span>
       </summary>
       <div className="row-detail">
         <p>
-          Folio <code>{r.folio}</code>
+          Folio <code>{r.folio.slice(0, 8).toUpperCase()}</code>{' '}
+          <a className="row-link" href={`/ticket/${r.folio}`} target="_blank" rel="noreferrer">
+            Ver ticket
+          </a>
         </p>
         <p>
           Contacto{' '}
@@ -132,8 +159,9 @@ export function ReservationRow({
         </p>
         {r.llegada && (
           <p>
-            <strong>Asistencia:</strong> Llegada registrada el {formatDateShort(r.llegada)} a las{' '}
+            <strong>Entrada:</strong> registrada el {formatDateShort(r.llegada)} a las{' '}
             {formatTime12(r.llegada)}
+            {r.registradoPor ? ` por @${r.registradoPor}` : ''}. El QR ya no permite otra entrada.
           </p>
         )}
         {occasionText && (
@@ -196,11 +224,11 @@ export function ReservationRow({
                     `/api/admin/reservaciones/${r.folio}/llegada`,
                     'POST',
                     undefined,
-                    'Llegada registrada.'
+                    'Entrada registrada. El QR queda usado.'
                   )
                 }
               >
-                Registrar llegada
+                Registrar entrada
               </button>
             )}
             {canOperate && !r.llegada && (
@@ -236,6 +264,14 @@ export function ReservationRow({
                 Cobro manual
               </button>
             )}
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={busy}
+              onClick={() => setMode(mode === 'editar' ? 'none' : 'editar')}
+            >
+              Editar datos
+            </button>
             {(canOperate || r.estado === 'incidencia') && (
               <button
                 type="button"
@@ -255,7 +291,77 @@ export function ReservationRow({
                 Cancelar
               </button>
             )}
+            {isOwner && (
+              <button
+                type="button"
+                className="danger-action"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm(
+                      `¿Eliminar para siempre la reservación de ${r.nombre}? Se borran también sus pagos y avisos. Esta acción no se puede deshacer.`
+                    )
+                  ) {
+                    void runAction(`/api/admin/reservaciones/${r.folio}`, 'DELETE', undefined)
+                  }
+                }}
+              >
+                Eliminar
+              </button>
+            )}
           </div>
+        )}
+
+        {mode === 'editar' && (
+          <form
+            className="inline-editor edit-panel"
+            onSubmit={e => {
+              e.preventDefault()
+              void runAction(`/api/admin/reservaciones/${r.folio}`, 'PATCH', edit, 'Datos actualizados.')
+            }}
+          >
+            <label>
+              Nombre
+              <input required maxLength={80} value={edit.nombre} onChange={e => setEdit({ ...edit, nombre: e.target.value })} />
+            </label>
+            <label>
+              WhatsApp
+              <input required inputMode="tel" value={edit.telefono} onChange={e => setEdit({ ...edit, telefono: e.target.value })} />
+            </label>
+            <label>
+              Personas
+              <input
+                type="number"
+                min={1}
+                max={24}
+                value={edit.personas}
+                onChange={e => setEdit({ ...edit, personas: Number(e.target.value) })}
+              />
+              <small className="muted-sub">Debe caber en {r.mesas.length === 1 ? 'la misma mesa' : `las mismas ${r.mesas.length} mesas`}</small>
+            </label>
+            <label>
+              Ocasión
+              <select value={edit.ocasion} onChange={e => setEdit({ ...edit, ocasion: e.target.value })}>
+                {occasionOptions.map(o => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="span-2">
+              Notas
+              <textarea maxLength={500} value={edit.notas} onChange={e => setEdit({ ...edit, notas: e.target.value })} />
+            </label>
+            <div className="span-2 row-actions-bar">
+              <button type="submit" className="btn-gold-sm" disabled={busy}>
+                Guardar cambios
+              </button>
+              <button type="button" className="secondary-action" onClick={() => setMode('none')}>
+                Descartar
+              </button>
+            </div>
+          </form>
         )}
 
         {mode === 'mesas' && (
@@ -278,6 +384,15 @@ export function ReservationRow({
                 </button>
               ))}
             </div>
+            {r.estado === 'confirmada' && (
+              <label className="notify-check">
+                <input type="checkbox" checked={notifyClient} onChange={e => setNotifyClient(e.target.checked)} />
+                <span>
+                  Avisar al cliente por WhatsApp
+                  <small>{r.telefono ? 'Le llega el cambio con su mismo ticket' : 'No dejó WhatsApp: solo se avisa al restaurante'}</small>
+                </span>
+              </label>
+            )}
             <div className="admin-inline-row">
               <button
                 type="button"
@@ -287,8 +402,8 @@ export function ReservationRow({
                   void runAction(
                     `/api/admin/reservaciones/${r.folio}/mesas`,
                     'PATCH',
-                    { mesas: pickedTables },
-                    'Mesas actualizadas.'
+                    { mesas: pickedTables, avisarCliente: notifyClient },
+                    changeDone('Mesas actualizadas')
                   )
                 }
               >
@@ -300,6 +415,15 @@ export function ReservationRow({
 
         {mode === 'reprogramar' && (
           <div className="inline-editor">
+            {r.estado === 'confirmada' && (
+              <label className="notify-check">
+                <input type="checkbox" checked={notifyClient} onChange={e => setNotifyClient(e.target.checked)} />
+                <span>
+                  Avisar al cliente por WhatsApp
+                  <small>{r.telefono ? 'Le llega el cambio con su mismo ticket' : 'No dejó WhatsApp: solo se avisa al restaurante'}</small>
+                </span>
+              </label>
+            )}
             <div className="admin-inline-row">
               <label>
                 Nueva fecha
@@ -325,14 +449,15 @@ export function ReservationRow({
                   void runAction(
                     `/api/admin/reservaciones/${r.folio}/reprogramar`,
                     'PATCH',
-                    { fecha: newDay, hora: newHour },
-                    'Horario reprogramado.'
+                    { fecha: newDay, hora: newHour, avisarCliente: notifyClient },
+                    changeDone('Horario reprogramado')
                   )
                 }
               >
                 Confirmar cambio
               </button>
             </div>
+
           </div>
         )}
 

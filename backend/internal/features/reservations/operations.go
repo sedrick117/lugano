@@ -113,12 +113,11 @@ func (s Service) AdminCreate(ctx context.Context, pool *pgxpool.Pool, actor auth
 	}
 	in.Phone = phone
 
-	needed := countTables(in.Guests)
 	var chosen []int16
 	if len(in.Tables) > 0 {
 		var ok bool
 		chosen, ok = uniqueSortedTables(in.Tables)
-		if !ok || len(chosen) != needed {
+		if !ok {
 			return Hold{}, ErrInvalid
 		}
 	}
@@ -141,16 +140,20 @@ func (s Service) AdminCreate(ctx context.Context, pool *pgxpool.Pool, actor auth
 			if !ok {
 				return ErrFull
 			}
+			var seats int
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(seats),0) FROM dining_tables WHERE id = ANY($1::smallint[])`, ids).Scan(&seats); err != nil {
+				return err
+			}
+			if seats < in.Guests {
+				return ErrNotEnoughSeats
+			}
 		} else {
-			rows, err := tx.Query(ctx, freeTables+" ORDER BY id LIMIT $2", start, needed)
+			floor, err := floorTables(ctx, tx, start)
 			if err != nil {
 				return err
 			}
-			ids, err = pgx.CollectRows(rows, pgx.RowTo[int16])
-			if err != nil {
-				return err
-			}
-			if len(ids) != needed {
+			ids = SuggestTables(floor, in.Guests)
+			if len(ids) == 0 {
 				return ErrFull
 			}
 		}
@@ -216,7 +219,21 @@ func (s Service) MarkArrival(ctx context.Context, pool *pgxpool.Pool, actor auth
 	})
 }
 
-func (s Service) ChangeTables(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, folio string, tableIDs []int16) error {
+// recordChange deja en cola el aviso de un cambio de horario o mesa. Solo las
+// reservas confirmadas avisan: un apartado aún no tiene ticket.
+func recordChange(ctx context.Context, tx pgx.Tx, folio, actor string, prevStart time.Time, prevTables []int16, notifyClient bool) error {
+	_, err := tx.Exec(ctx, `INSERT INTO reservation_changes(folio, actor, prev_starts_at, prev_table_ids, prev_zone, notify_client)
+		SELECT r.folio, $2, $3, $4::smallint[],
+		       COALESCE((SELECT string_agg(DISTINCT t.zone, ' · ') FROM dining_tables t WHERE t.id = ANY($4::smallint[])), ''), $5
+		  FROM reservations r
+		 WHERE r.folio = $1 AND r.status = 'confirmada'
+		   AND (r.starts_at <> $3 OR r.table_ids <> $4::smallint[])`, folio, actor, prevStart, prevTables, notifyClient)
+	return err
+}
+
+// ChangeTables mueve la reserva a otras mesas del mismo turno. notifyClient
+// decide si el cliente recibe el aviso por WhatsApp; el restaurante siempre lo recibe.
+func (s Service) ChangeTables(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, folio string, tableIDs []int16, notifyClient bool) error {
 	if _, err := uuid.Parse(folio); err != nil {
 		return ErrNotFound
 	}
@@ -255,11 +272,15 @@ func (s Service) ChangeTables(ctx context.Context, pool *pgxpool.Pool, actor aut
 		if _, err := tx.Exec(ctx, `UPDATE reservations SET table_ids = $2 WHERE folio = $1`, folio, ids); err != nil {
 			return err
 		}
+		if err := recordChange(ctx, tx, folio, actor.Usuario, startsAt, current, notifyClient); err != nil {
+			return err
+		}
 		return auth.LogOperation(ctx, tx, actor.Usuario, "cambiar_mesas", folio, fmt.Sprintf("%v -> %v", current, ids))
 	})
 }
 
-func (s Service) Reschedule(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, folio, day, hour string, tableIDs []int16) error {
+// Reschedule cambia día, hora y, si hace falta, mesas. Ver ChangeTables sobre notifyClient.
+func (s Service) Reschedule(ctx context.Context, pool *pgxpool.Pool, actor auth.SessionUser, folio, day, hour string, tableIDs []int16, notifyClient bool) error {
 	if _, err := uuid.Parse(folio); err != nil {
 		return ErrNotFound
 	}
@@ -353,6 +374,9 @@ func (s Service) Reschedule(ctx context.Context, pool *pgxpool.Pool, actor auth.
 			    table_ids = $3,
 			    expires_at = CASE WHEN status = 'apartado' THEN least(expires_at, $2) ELSE $2 END
 			WHERE folio = $1`, folio, newStart, nextTables); err != nil {
+			return err
+		}
+		if err := recordChange(ctx, tx, folio, actor.Usuario, oldStart, current, notifyClient); err != nil {
 			return err
 		}
 		return auth.LogOperation(ctx, tx, actor.Usuario, "reprogramar", folio, fmt.Sprintf("%s %s (%v)", day, hour, nextTables))

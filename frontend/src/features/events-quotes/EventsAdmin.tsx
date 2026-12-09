@@ -386,21 +386,21 @@ export function EventsAdmin({
                 type="button"
                 className="secondary-action"
                 disabled={busy}
-                onClick={() => void togglePublish(ev)}
-              >
-                {ev.published ? 'Ocultar' : 'Publicar'}
-              </button>
-              <button
-                type="button"
-                className="secondary-action"
-                disabled={busy}
                 onClick={() => startEdit(ev)}
               >
                 Editar
               </button>
               <button
                 type="button"
-                className="danger-action"
+                className="link-action"
+                disabled={busy}
+                onClick={() => void togglePublish(ev)}
+              >
+                {ev.published ? 'Ocultar' : 'Publicar'}
+              </button>
+              <button
+                type="button"
+                className="quiet-danger"
                 disabled={busy}
                 onClick={() => void deleteEvent(ev.id, ev.content.title)}
               >
@@ -409,14 +409,14 @@ export function EventsAdmin({
             </div>
           </div>
         ))}
-        {!events.length && <p className="empty">No hay eventos registrados.</p>}
+        {!events.length && <p className="empty-state">Todavía no hay eventos. Los que publiques aparecen en el carrusel de la página principal</p>}
       </div>
 
       <div className="section-head">
         <div>
-          <h2>Bloqueos independientes y eventos privados en salón</h2>
+          <h2>Bloquear mesas</h2>
           <p className="muted-sub">
-            Reserva mesas o zonas completas en un turno sin generar cobro de cliente
+            Aparta mesas o una zona completa en un turno, sin cobro, para un evento privado
           </p>
         </div>
       </div>
@@ -465,25 +465,36 @@ export function EventsAdmin({
         </label>
         {!blockZone && (
           <div className="full-span">
-            <span className="field-sub-label">Mesas a bloquear:</span>
-            <div className="table-chips-row">
-              {mesasDetalle.map(m => {
-                const picked = blockTables.includes(m.id)
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={picked ? 'chip-btn chip-active' : 'chip-btn'}
-                    onClick={() =>
-                      setBlockTables(prev =>
-                        prev.includes(m.id) ? prev.filter(x => x !== m.id) : [...prev, m.id]
-                      )
-                    }
-                  >
-                    Mesa {m.id} · {m.zona}
-                  </button>
-                )
-              })}
+            <span className="field-sub-label">Mesas a bloquear</span>
+            <div className="zone-pick">
+              {Array.from(new Set(mesasDetalle.map(m => m.zona))).map(zona => (
+                <div key={zona} className="zone-pick-row">
+                  <span>{zona}</span>
+                  <div className="table-chips-row">
+                    {mesasDetalle
+                      .filter(m => m.zona === zona)
+                      .map(m => {
+                        const picked = blockTables.includes(m.id)
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            aria-pressed={picked}
+                            aria-label={`Mesa ${m.id}`}
+                            className={picked ? 'chip-btn chip-active' : 'chip-btn'}
+                            onClick={() =>
+                              setBlockTables(prev =>
+                                prev.includes(m.id) ? prev.filter(x => x !== m.id) : [...prev, m.id]
+                              )
+                            }
+                          >
+                            {m.id}
+                          </button>
+                        )
+                      })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

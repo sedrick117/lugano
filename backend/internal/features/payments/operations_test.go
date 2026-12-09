@@ -80,6 +80,10 @@ func TestWebhookRejectionIdempotencyManualAndRefund(t *testing.T) {
 		"00006_quotes.sql",
 		"00007_operations.sql",
 		"00008_settings_and_audit.sql",
+		"00009_whatsapp_notifications.sql",
+		"00010_demo_ticket_whatsapp.sql",
+		"00011_floor_layout.sql",
+		"00012_reservation_changes.sql",
 	} {
 		raw, err := os.ReadFile("../../platform/db/migrations/" + file)
 		if err != nil {
@@ -91,13 +95,19 @@ func TestWebhookRejectionIdempotencyManualAndRefund(t *testing.T) {
 		if _, err = pool.Exec(ctx, up); err != nil {
 			t.Fatal(err)
 		}
+		if strings.HasPrefix(file, "00011") {
+			// Las pruebas usan el salón original de 6 mesas.
+			if _, err = pool.Exec(ctx, "DELETE FROM dining_tables WHERE id > 6"); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 
 	rr := reservations.Repository{Pool: pool}
 	repo := Repo{Pool: pool}
 	start := time.Now().Add(48 * time.Hour).Truncate(time.Second)
 
-	h1, err := rr.Reserve(ctx, reservations.Input{Name: "Rechazo", Phone: "+526181111111", Guests: 4}, start, 1)
+	h1, err := rr.Reserve(ctx, reservations.Input{Name: "Rechazo", Phone: "+526181111111", Guests: 4}, start, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +157,7 @@ func TestWebhookRejectionIdempotencyManualAndRefund(t *testing.T) {
 	}
 
 	// Manual payment + Refund
-	h2, err := rr.Reserve(ctx, reservations.Input{Name: "Manual", Phone: "+526182222222", Guests: 4}, start, 1)
+	h2, err := rr.Reserve(ctx, reservations.Input{Name: "Manual", Phone: "+526182222222", Guests: 4}, start, 4)
 	if err != nil {
 		t.Fatal(err)
 	}

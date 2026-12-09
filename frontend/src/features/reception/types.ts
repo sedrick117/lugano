@@ -13,6 +13,7 @@ export type Reservation = {
   inicio: string
   vence: string
   llegada?: string | null
+  registradoPor?: string
   nombre: string
   telefono: string | null
   personas: number
@@ -29,6 +30,10 @@ export type Reservation = {
 export type TableDetail = {
   id: number
   zona: string
+  sillas?: number
+  forma?: 'cuadrada' | 'redonda' | 'larga'
+  x?: number | null
+  y?: number | null
 }
 
 export type TableBlock = {

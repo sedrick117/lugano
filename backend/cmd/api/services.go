@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"lugano/internal/features/events"
+	"lugano/internal/features/menu"
 	"lugano/internal/features/notifications"
 	"lugano/internal/features/payments"
 	"lugano/internal/features/quotes"
@@ -49,9 +50,27 @@ func modules(mux *http.ServeMux, pool *pgxpool.Pool, zone *time.Location, resSvc
 		http.ServeFile(w, r, "../frontend/dist/index.html")
 	})
 
-	repo := payments.Repo{Pool: pool}
-	service := payments.Service{Ledger: repo}
+	bridgeURL := strings.TrimSpace(os.Getenv("WA_BRIDGE_URL"))
+	if bridgeURL == "" {
+		bridgeURL = "http://127.0.0.1:3001"
+	}
+	waClient := whatsapp.Client{BridgeURL: bridgeURL, Token: strings.TrimSpace(os.Getenv("WA_BRIDGE_TOKEN"))}
+	notifRepo := notifications.Repo{Pool: pool}
 	public := strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/")
+	notifWorker := notifications.Worker{
+		Store:      notifRepo,
+		Sender:     waClient,
+		Zone:       zone,
+		Now:        time.Now,
+		OwnerPhone: strings.TrimSpace(os.Getenv("OWNER_WHATSAPP_PHONE")),
+		PublicURL:  public,
+		Kick:       make(chan struct{}, 1),
+	}
+	go notifWorker.Run(context.Background())
+	notifications.API{Store: notifRepo, Settings: notifRepo, Sender: waClient, Linker: waClient, Wake: notifWorker.Wake, Fallback: notifWorker.OwnerPhone}.Routes(mux, admin)
+
+	repo := payments.Repo{Pool: pool}
+	service := payments.Service{Ledger: repo, Notify: notifWorker.Wake}
 	u, e := url.Parse(public)
 	token := os.Getenv("STRIPE_SECRET_KEY")
 	secret := os.Getenv("STRIPE_WEBHOOK_SECRET")
@@ -64,6 +83,7 @@ func modules(mux *http.ServeMux, pool *pgxpool.Pool, zone *time.Location, resSvc
 	}
 	service.Routes(mux, repo, secret)
 	service.AdminRoutes(mux, admin, repo)
+	resSvc.Notify = notifWorker.Wake
 	resSvc.AdminRoutes(mux, admin, pool, closer)
 	settings.API{
 		Pool:          pool,
@@ -71,20 +91,5 @@ func modules(mux *http.ServeMux, pool *pgxpool.Pool, zone *time.Location, resSvc
 		WebhookActivo: secret != "",
 	}.Routes(mux, admin)
 
-	bridgeURL := strings.TrimSpace(os.Getenv("WA_BRIDGE_URL"))
-	if bridgeURL == "" {
-		bridgeURL = "http://127.0.0.1:3001"
-	}
-	waClient := whatsapp.Client{BridgeURL: bridgeURL}
-	notifRepo := notifications.Repo{Pool: pool}
-	notifications.API{Store: notifRepo, Sender: waClient}.Routes(mux, admin)
-	notifWorker := notifications.Worker{
-		Store:      notifRepo,
-		Sender:     waClient,
-		Zone:       zone,
-		Now:        time.Now,
-		OwnerPhone: strings.TrimSpace(os.Getenv("OWNER_WHATSAPP_PHONE")),
-		PublicURL:  public,
-	}
-	go notifWorker.Run(context.Background())
+	menu.API{Pool: pool}.Routes(mux, admin)
 }

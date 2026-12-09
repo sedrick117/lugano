@@ -38,6 +38,10 @@ func openTestDB(t *testing.T) *pgxpool.Pool {
 		"00006_quotes.sql",
 		"00007_operations.sql",
 		"00008_settings_and_audit.sql",
+		"00009_whatsapp_notifications.sql",
+		"00010_demo_ticket_whatsapp.sql",
+		"00011_floor_layout.sql",
+		"00012_reservation_changes.sql",
 	} {
 		raw, err := os.ReadFile("../../platform/db/migrations/" + file)
 		if err != nil {
@@ -48,6 +52,12 @@ func openTestDB(t *testing.T) *pgxpool.Pool {
 		up = strings.ReplaceAll(up, "CREATE TABLE", "CREATE TEMP TABLE")
 		if _, err = pool.Exec(ctx, up); err != nil {
 			t.Fatal(err)
+		}
+		if strings.HasPrefix(file, "00011") {
+			// Las pruebas usan el salón original de 6 mesas.
+			if _, err = pool.Exec(ctx, "DELETE FROM dining_tables WHERE id > 6"); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	return pool
@@ -72,12 +82,20 @@ func TestSettingsTablesAndUsers(t *testing.T) {
 		t.Fatalf("config inválida: %+v (%v)", cfg, err)
 	}
 
-	tbl, err := AddTable(ctx, pool, owner, 7, "Terraza")
-	if err != nil || tbl.Zona != "Terraza" {
+	tbl, err := AddTable(ctx, pool, owner, Table{ID: 7, Zona: "Terraza"})
+	if err != nil || tbl.Zona != "Terraza" || tbl.Sillas != 4 || tbl.Forma != "cuadrada" {
 		t.Fatal(tbl, err)
 	}
-	if _, err := UpdateTableZone(ctx, pool, owner, 7, "Ventanal"); err != nil {
+	x, y := int16(2), int16(1)
+	if _, err := UpdateTable(ctx, pool, owner, Table{ID: 7, Zona: "Ventanal", Sillas: 6, Forma: "larga", X: &x, Y: &y}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := UpdateTable(ctx, pool, owner, Table{ID: 7, Zona: "Ventanal", Sillas: 20}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("20 sillas debe ser inválido: %v", err)
+	}
+	list, _ := ListTables(ctx, pool)
+	if got := list[len(list)-1]; got.Sillas != 6 || got.Forma != "larga" || got.X == nil || *got.X != 2 {
+		t.Fatalf("mesa editada: %+v", got)
 	}
 	if err := DeleteTable(ctx, pool, owner, 7); err != nil {
 		t.Fatal(err)

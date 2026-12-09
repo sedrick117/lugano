@@ -12,6 +12,7 @@ var ErrSetup = errors.New("Stripe de prueba está pendiente de configuración.")
 var ErrUnknown = errors.New("No encontramos el apartado.")
 var ErrConflict = errors.New("No hay mesas disponibles para confirmar este cobro manual.")
 var ErrInvalid = errors.New("Revisa los datos del movimiento.")
+var ErrDemoOff = errors.New("El pago de demostración está desactivado.")
 
 type Session struct{ ID, URL string }
 type Order struct {
@@ -40,6 +41,8 @@ type Ledger interface {
 type Service struct {
 	Gateway Gateway
 	Ledger  Ledger
+	// Notify despierta al envío de WhatsApp en cuanto una reserva se confirma.
+	Notify func()
 }
 
 func (s Service) Start(ctx context.Context, folio string) (string, error) {

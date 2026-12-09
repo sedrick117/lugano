@@ -15,14 +15,19 @@ type Input struct {
 	Guests   int    `json:"personas"`
 	Occasion string `json:"ocasion"`
 	Notes    string `json:"notas"`
+	// Tables son las mesas que el cliente eligió en el mapa (opcional).
+	Tables []int16 `json:"mesas"`
 }
 
 func (s Service) Create(ctx context.Context, in Input) (Hold, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Occasion = strings.TrimSpace(in.Occasion)
 	in.Notes = strings.TrimSpace(in.Notes)
-	cfg,err:=s.config(ctx);if err!=nil{return Hold{},err}
- if !s.validDay(in.Day, in.Guests) || !slices.Contains(cfg.Hours, in.Hour) || in.Name == "" || utf8.RuneCountInString(in.Name) > 80 {
+	cfg, err := s.config(ctx)
+	if err != nil {
+		return Hold{}, err
+	}
+	if !s.validDay(in.Day, in.Guests) || !slices.Contains(cfg.Hours, in.Hour) || in.Name == "" || utf8.RuneCountInString(in.Name) > 80 {
 		return Hold{}, ErrInvalid
 	}
 	if utf8.RuneCountInString(in.Occasion) > 60 || utf8.RuneCountInString(in.Notes) > 500 {
@@ -40,5 +45,5 @@ func (s Service) Create(ctx context.Context, in Input) (Hold, error) {
 		return Hold{}, err
 	}
 	in.Phone = phone
-	return s.Store.Reserve(ctx, in, start, countTables(in.Guests))
+	return s.Store.Reserve(ctx, in, start, in.Guests)
 }

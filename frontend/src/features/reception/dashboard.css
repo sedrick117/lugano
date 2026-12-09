@@ -23,6 +23,12 @@
 .receipt .secondary { background: transparent; border: 1px solid rgba(112, 80, 53, 0.45) }
 .receipt small { display: block; margin-top: 16px; color: var(--graphite) }
 
+/* Admin density: el panel usa controles de 36-40 px; la web pública conserva 44+ */
+.admin-shell :where(button) { min-height: 36px; padding: 8px 14px; border-radius: 8px; font-size: 14px; font-weight: 500; background: #fdfbf7; border: 1px solid rgba(31, 27, 22, 0.14) }
+.admin-shell :where(button:hover:not(:disabled)) { border-color: rgba(31, 27, 22, 0.32); background: #f4efe6 }
+.admin-shell :where(input, select) { min-height: 40px; padding: 8px 12px; font-size: 14px; background: #fff; border-color: rgba(31, 27, 22, 0.16) }
+.admin-shell :where(button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible) { outline: 2px solid #705035; outline-offset: 2px }
+
 /* Admin shell (unslop: Warm light ramp + 248px sidebar + 4px grid + tabular figures) */
 .admin-shell {
   min-height: 100vh;
@@ -1077,7 +1083,7 @@
 }
 
 .restaurant-story { display:block; width:100%; min-width:0; margin:20px 0 0; max-width:58ch; color:var(--graphite); font-size:14px; line-height:1.7; word-break:normal; overflow-wrap:normal; letter-spacing:normal }
-.restaurant-story .story-intro { margin:0 0 28px; padding:18px 20px; border-left:2px solid var(--gold); background:linear-gradient(90deg,rgba(210,174,101,.12),rgba(210,174,101,0)); color:var(--ink); font-family:Baskervville,Georgia,serif; font-size:17px; line-height:1.65 }
+.restaurant-story .story-intro { margin:0 0 28px; padding:18px 20px; border-left:2px solid var(--gold); background:rgba(210,174,101,.08); color:var(--ink); font-family:Baskervville,Georgia,serif; font-size:17px; line-height:1.65 }
 .restaurant-story h2 { margin:0 0 14px; font:500 22px/1.2 Baskervville,Georgia,serif; color:var(--ink) }
 .restaurant-story .story-specialties {
   display: block;
@@ -1188,3 +1194,210 @@
 @media (max-width: 760px) {
   .admin-grid-form { grid-template-columns: 1fr }
 }
+
+/* Escáner, WhatsApp y carta */
+.admin-card { display:grid; gap:12px; align-content:start; padding:20px; border:1px solid rgba(20,25,37,.08); border-radius:12px; background:#fff }
+.admin-card h3 { margin:0; font:500 16px/1.3 Inter,"Segoe UI",sans-serif }
+.admin-card .muted-sub { margin:0 }
+.ok-note { margin:0 0 16px; padding:12px 16px; border-radius:8px; background:#e5efe2; color:#2f5a2c; font-size:14px }
+.link-action { justify-self:start; padding:4px 0; border:0; background:none; color:#705035; font-size:14px; font-weight:500; text-decoration:underline; text-underline-offset:4px; cursor:pointer }
+.as-link { display:inline-flex; align-items:center; text-decoration:none }
+
+.scanner-grid { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:24px; align-items:start }
+.scanner-camera { position:relative; aspect-ratio:4/3; border-radius:16px; overflow:hidden; background:#141925 }
+.scanner-camera video { width:100%; height:100%; object-fit:cover; display:block; opacity:0 }
+.scanner-camera video.is-on { opacity:1 }
+.scan-frame { position:absolute; inset:18% 24%; border:2px solid rgba(210,174,101,.9); border-radius:12px; box-shadow:0 0 0 999px rgba(20,25,37,.35) }
+.scanner-idle { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; text-align:center; padding:24px }
+.scanner-idle .muted-sub { color:rgba(246,241,231,.7) }
+.scanner-stop { position:absolute; right:12px; bottom:12px; background:#fff }
+.scanner-side { display:grid; gap:16px }
+.scan-placeholder { padding:20px; border:1px dashed rgba(20,25,37,.2); border-radius:12px; color:#45433e; font-size:14px; line-height:1.5 }
+.scan-placeholder p { margin:0 }
+.scan-result { display:grid; gap:8px; padding:20px; border-radius:12px; border-left:4px solid }
+.scan-result strong { font:500 22px/1.2 Inter,"Segoe UI",sans-serif }
+.scan-result p { margin:0; font-size:14px; line-height:1.5 }
+.scan-result .scan-name { font-size:16px; font-weight:500 }
+.scan-result .row-actions-bar { margin-top:8px }
+.tone-ok { background:#e5efe2; border-color:#3f7a3a; color:#1f3d1d }
+.tone-warn { background:#f5ecd8; border-color:#b7862c; color:#4d3812 }
+.tone-bad { background:#f5e0dc; border-color:#a0443a; color:#5c211b }
+.scan-notes { font-style:normal; opacity:.85 }
+.scan-manual { display:flex; gap:8px; align-items:end }
+.scan-manual label { flex:1; display:grid; gap:4px; font-size:13px }
+
+.wa-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-bottom:32px }
+.wa-grid > :last-child { grid-column:1 / -1 }
+.bot-line { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+.bot-number { font-weight:500; font-variant-numeric:tabular-nums }
+.bot-number small { color:#45433e; font-weight:400 }
+.pair-box { display:grid; gap:8px; padding:16px; border-radius:8px; background:#f7f4ee; font-size:14px; line-height:1.5 }
+.pair-box p { margin:0 }
+.pair-code { font:600 32px/1 Inter,sans-serif; letter-spacing:.12em; font-variant-numeric:tabular-nums }
+.wa-qr { width:200px; height:200px; image-rendering:pixelated }
+.recipients { display:grid; gap:8px }
+.recipient-row { display:flex; gap:8px }
+.recipient-row input { flex:1 }
+.switch-line { font-size:14px }
+.wa-body { margin:0 0 8px; padding:12px; border-radius:8px; background:#f7f4ee; font:13px/1.5 Inter,sans-serif; white-space:pre-wrap }
+
+.menu-admin-list { display:grid; gap:8px; margin-bottom:16px }
+.menu-admin-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) 104px 112px 36px; gap:8px; align-items:center }
+.menu-admin-row.is-off input { opacity:.5 }
+
+@media (max-width:900px) {
+  .scanner-grid, .wa-grid { grid-template-columns:1fr }
+  .menu-admin-row { grid-template-columns:1fr 1fr; padding-bottom:12px; border-bottom:1px solid rgba(20,25,37,.08) }
+}
+
+/* Plano del salón */
+.floor-admin-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr); gap:24px; align-items:start }
+.floor-admin-map { display:grid; gap:16px; min-width:0 }
+.zone-summary { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-radius:12px; background:#fff; border:1px solid rgba(20,25,37,.08); font-size:14px }
+.new-zone { display:flex; gap:8px; align-items:end; flex-wrap:wrap }
+.new-zone label { flex:1; min-width:200px; display:grid; gap:4px; font-size:13px }
+.table-editor { position:sticky; top:16px; gap:16px }
+.table-editor label { display:grid; gap:6px; font-size:13px; font-weight:500 }
+.editor-empty { display:grid; gap:8px; padding:12px 0 }
+.editor-field { display:grid; gap:8px }
+.editor-field > span { font-size:13px; font-weight:500 }
+.stepper { display:inline-grid; grid-template-columns:44px 56px 44px; align-items:center; border:1px solid rgba(20,25,37,.15); border-radius:10px; overflow:hidden; width:max-content }
+.stepper button { min-height:44px; border:0; border-radius:0; background:#f7f4ee; font-size:20px; padding:0 }
+.stepper button:hover:not(:disabled) { background:#ede6d8 }
+.stepper output { text-align:center; font:600 18px Inter,sans-serif; font-variant-numeric:tabular-nums }
+.choice-seg { display:grid; grid-template-columns:repeat(3,1fr); padding:4px; gap:4px; border-radius:10px; background:#f1ece2 }
+.choice-seg button { min-height:36px; padding:6px 8px; border:0; border-radius:8px; background:transparent; font-size:13px; font-weight:500 }
+.choice-seg button[aria-checked="true"] { background:#fff; box-shadow:0 1px 2px rgba(20,25,37,.14) }
+.pos-grid { display:grid; gap:4px }
+.pos-grid button { aspect-ratio:1; min-height:0; padding:0; border:1px dashed rgba(20,25,37,.18); border-radius:6px; background:#fbfaf7; font-size:11px; font-weight:600; color:#45433e }
+.pos-grid button:hover { border-style:solid; border-color:#705035 }
+.pos-grid button.is-taken { border-style:solid; background:#ede6d8 }
+.pos-grid button.is-mine { border:0; background:#d2ae65; color:#141925 }
+.editor-actions { display:flex; flex-wrap:wrap; gap:8px }
+.editor-actions .danger-action { margin-left:auto }
+@media (max-width:1100px) {
+  .floor-admin-grid { grid-template-columns:1fr }
+  .table-editor { position:static }
+}
+
+/* Pulido unslop 2: estados silenciosos, ficha de mesa como firma */
+.status-pill { padding: 0; border: 0; background: none; font-size: 13px; font-weight: 500; color: #1f1b16; gap: 6px }
+.status-pill .status-dot { width: 7px; height: 7px }
+.status-confirmada, .status-libre { background: none; color: #1f1b16 }
+.status-confirmada .status-dot, .status-libre .status-dot { background: #3f7d4e }
+.status-apartado { background: none; color: #5c4108 }
+.status-vencido, .status-cancelada { background: none; color: #7b7266 }
+.status-vencido .status-dot, .status-cancelada .status-dot { background: #b8b0a4 }
+.status-incidencia, .status-rechazada { padding: 3px 8px; border-radius: 6px; background: #f7e4e0; color: #752c24 }
+.status-incidencia .status-dot, .status-rechazada .status-dot { background: #b64f41 }
+.attention-flags { gap: 10px }
+.attention-flag { min-height: 0; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 500; gap: 4px }
+.flag-arrived { color: #45433e }
+.flag-allergy { color: #8a3428 }
+.flag-allergy::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #b64f41 }
+.row-status { gap: 16px }
+.table-chips { display: inline-flex; gap: 4px; margin-right: 8px; vertical-align: 1px }
+.table-chip { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #efe3c6; color: #5c4108; font: 600 11px/1 Inter, sans-serif; font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1px rgba(161, 120, 46, 0.35) }
+.agenda-row summary > span > small { display: flex; align-items: center; flex-wrap: wrap }
+
+/* Salón: ocupación por hora */
+.hour-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 16px }
+.admin-shell .hour-strip button { display: grid; gap: 2px; justify-items: start; padding: 10px 14px; text-align: left }
+.hour-strip button span { font-size: 15px; font-weight: 500 }
+.hour-strip button small { font-size: 12px; font-weight: 400; color: #7b7266 }
+.admin-shell .hour-strip button[aria-pressed="true"] { background: #141925; border-color: #141925; color: #efe9de }
+.hour-strip button[aria-pressed="true"] small { color: #aaa398 }
+.salon-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start }
+.salon-map { display: grid; gap: 12px; min-width: 0 }
+.zone-usage { margin-top: 16px; max-width: 640px }
+.salon-side { display: grid; gap: 16px; position: sticky; top: 16px }
+.salon-side-head { display: flex; gap: 12px; align-items: center }
+.salon-side-head p { margin: 2px 0 0 }
+.table-chip-lg { min-width: 36px; height: 36px; border-radius: 18px; font-size: 15px }
+.salon-day { list-style: none; margin: 0; padding: 0; display: grid }
+.salon-day li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid rgba(31, 27, 22, 0.08); font-size: 14px }
+.salon-day li:first-child { border-top: 0 }
+.salon-day time { font-weight: 500; min-width: 72px }
+.salon-day b { display: block; font-weight: 500 }
+.salon-day small { color: #7b7266; font-size: 12px }
+.salon-day .salon-empty { display: block; color: #7b7266 }
+.salon-day .table-chips { margin: 0 }
+.empty-state { padding: 24px; border: 1px dashed rgba(31, 27, 22, 0.16); border-radius: 12px; color: #5e554a; font-size: 14px; text-align: center; margin: 0 }
+@media (max-width: 1100px) {
+  .salon-grid { grid-template-columns: 1fr }
+  .salon-side { position: static }
+}
+
+/* Pagos */
+.pay-table { table-layout: auto; width: 100% }
+.pay-table td { vertical-align: top }
+.pay-ref { max-width: 360px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: #7b7266 }
+.nowrap { white-space: nowrap }
+.admin-shell .quiet-danger { min-height: 32px; padding: 4px 10px; border: 0; background: none; color: #8a3428; font-size: 13px; text-decoration: underline; text-underline-offset: 3px }
+.admin-shell .quiet-danger:hover:not(:disabled) { background: #f7e4e0 }
+
+/* Eventos */
+.module-row .admin-inline-row { flex-wrap: nowrap; gap: 8px }
+.zone-pick { display: grid; gap: 8px; margin-top: 8px }
+.zone-pick-row { display: grid; grid-template-columns: 140px 1fr; gap: 12px; align-items: center; font-size: 13px; color: #5e554a }
+.admin-shell .zone-pick .chip-btn { min-width: 40px; min-height: 36px; padding: 0 10px; border-radius: 18px; font-variant-numeric: tabular-nums }
+.admin-shell .zone-pick .chip-active { background: #efe3c6; border-color: #a1782e; color: #5c4108 }
+.empty-state p { margin: 0 0 8px }
+@media (max-width: 760px) {
+  .zone-pick-row { grid-template-columns: 1fr }
+  .module-row .admin-inline-row { flex-wrap: wrap }
+}
+
+/* Carta */
+.menu-groups { display: grid; gap: 16px; margin-bottom: 16px }
+.menu-group { display: grid; gap: 8px }
+.admin-shell .menu-group-name { border-color: transparent; background: transparent; padding-inline: 0; font: 500 17px/1.3 Inter, "Segoe UI", sans-serif }
+.admin-shell .menu-group-name:hover, .admin-shell .menu-group-name:focus { border-color: rgba(31, 27, 22, 0.16); background: #fff; padding-inline: 12px }
+.menu-head { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.6fr) 104px 112px 36px; gap: 8px; font-size: 12px; color: #7b7266 }
+.menu-head .num { text-align: right }
+.price-field { position: relative; display: block }
+.price-field span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #7b7266; font-size: 14px }
+.admin-shell .price-field input { padding-left: 24px; text-align: right; font-variant-numeric: tabular-nums }
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer }
+.switch input { appearance: none; -webkit-appearance: none; width: 32px; min-width: 32px; height: 18px; min-height: 18px; padding: 0; margin: 0; border-radius: 9px; border: 0; background: #cfc8bc; position: relative; cursor: pointer; transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1) }
+.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1) }
+.switch input:checked { background: #3f7d4e }
+.switch input:checked::after { transform: translateX(14px) }
+.admin-shell .icon-btn { width: 36px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: #7b7266 }
+.admin-shell .icon-btn:hover:not(:disabled) { color: #8a3428; background: #f7e4e0; border-color: transparent }
+.save-bar { position: sticky; bottom: 16px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding: 12px 12px 12px 20px; border-radius: 12px; background: #141925; color: #efe9de; font-size: 14px; box-shadow: 0 8px 24px rgba(20, 25, 37, 0.18) }
+.load-more { justify-self: center; margin-top: 12px }
+@media (max-width: 900px) {
+  .menu-head { display: none }
+  .menu-admin-row { grid-template-columns: 1fr 1fr }
+  .menu-admin-row > input:nth-child(2) { grid-column: 1 / -1; order: 2 }
+}
+
+/* Configuración */
+.hours-field { display: grid; gap: 8px }
+.field-label { font-size: 13px; font-weight: 500 }
+.hour-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.hour-chip { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 12px; border-radius: 18px; background: #f1ece2; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums }
+.admin-shell .hour-chip button { min-height: 28px; width: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 14px; background: transparent; color: #7b7266 }
+.admin-shell .hour-chip button:hover { background: #e4dccd; color: #1f1b16 }
+.hour-add { display: inline-flex; gap: 8px }
+.admin-shell .hour-add input { width: 132px }
+.pay-status { display: grid; gap: 6px; margin-top: 16px }
+.pay-status .muted-sub { margin: 0 }
+
+/* El main público trae padding lateral; en el panel el contenido se alinea con el título */
+.admin-shell .admin-main { max-width: none; margin: 0; padding-inline: 0 }
+.menu-group .menu-admin-row { padding: 0; border: 0 }
+@media (max-width: 760px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+  .kpi-card { padding: 14px }
+  .kpi-card dd { font-size: 22px }
+  .agenda-row summary { grid-template-columns: 1fr; gap: 6px }
+  .row-detail { padding-left: 16px }
+  .salon-day li { grid-template-columns: auto minmax(0, 1fr) }
+  .salon-day li .status-pill { grid-column: 2 }
+}
+
+.notify-check { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 8px; font-size: 14px; font-weight: 500; cursor: pointer }
+.notify-check input { width: 18px; min-width: 18px; height: 18px; min-height: 18px; margin: 2px 0 0; padding: 0; accent-color: #141925 }
+.notify-check small { display: block; font-weight: 400; color: #7b7266; font-size: 12px; margin-top: 2px }

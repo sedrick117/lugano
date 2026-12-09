@@ -165,6 +165,18 @@ func (s Service) Routes(m *http.ServeMux, r Repo, secret string) {
 		link, err := s.Start(req.Context(), f)
 		reply(w, map[string]string{"url": link}, err)
 	})
+	m.HandleFunc("POST /api/pagos/{folio}/demo", func(w http.ResponseWriter, req *http.Request) {
+		f := req.PathValue("folio")
+		if !uuidRe.MatchString(f) {
+			reply(w, nil, ErrUnknown)
+			return
+		}
+		id, err := r.DemoPayment(req.Context(), f)
+		if err == nil && s.Notify != nil {
+			s.Notify()
+		}
+		reply(w, map[string]string{"id": id}, err)
+	})
 	m.HandleFunc("POST /api/pagos/{folio}/verificar/{id}", func(w http.ResponseWriter, req *http.Request) {
 		id, f := req.PathValue("id"), req.PathValue("folio")
 		if !sessionID.MatchString(id) || !uuidRe.MatchString(f) {
@@ -179,12 +191,24 @@ func (s Service) Routes(m *http.ServeMux, r Repo, secret string) {
 			reply(w, nil, ErrUnknown)
 			return
 		}
-		var name, phone, status, occasion, notes string
+		var name, phone, status, occasion, notes, zone string
 		var start, expires time.Time
+		var arrived *time.Time
 		var guests, unit int
 		var tables []int16
-		err := r.Pool.QueryRow(req.Context(), `SELECT guest_name,coalesce(phone,''),CASE WHEN status='apartado' AND expires_at<=now() THEN 'vencido' ELSE status END,starts_at,expires_at,guests,unit_price_mxn,table_ids,coalesce(occasion,''),coalesce(notes,'') FROM reservations WHERE folio=$1`, f).Scan(&name, &phone, &status, &start, &expires, &guests, &unit, &tables, &occasion, &notes)
-		reply(w, map[string]any{"folio": f, "nombre": name, "telefono": phone, "estado": status, "inicio": start, "vence": expires, "personas": guests, "mesas": tables, "tarifa": unit, "total": unit * len(tables), "ocasion": occasion, "notas": notes, "checkout": s.Gateway != nil}, err)
+		var demo bool
+		var waStatus, waError string
+		err := r.Pool.QueryRow(req.Context(), `SELECT guest_name,coalesce(phone,''),CASE WHEN status='apartado' AND expires_at<=now() THEN 'vencido' ELSE status END,starts_at,expires_at,guests,unit_price_mxn,table_ids,coalesce(occasion,''),coalesce(notes,''),arrived_at,
+ coalesce((SELECT string_agg(DISTINCT t.zone, ' · ') FROM dining_tables t WHERE t.id=ANY(reservations.table_ids)),''),
+ coalesce((SELECT demo_payments FROM service_config WHERE singleton),false),
+ coalesce((SELECT wn.status FROM whatsapp_notifications wn WHERE wn.folio=reservations.folio AND wn.kind='client_confirmation' ORDER BY wn.id DESC LIMIT 1),''),
+ coalesce((SELECT wn.error_message FROM whatsapp_notifications wn WHERE wn.folio=reservations.folio AND wn.kind='client_confirmation' ORDER BY wn.id DESC LIMIT 1),'')
+ FROM reservations WHERE folio=$1`, f).Scan(&name, &phone, &status, &start, &expires, &guests, &unit, &tables, &occasion, &notes, &arrived, &zone, &demo, &waStatus, &waError)
+		// Al cliente solo se le explica el caso que puede resolver: un número sin WhatsApp.
+		if waStatus == "failed" && !strings.Contains(waError, "no tiene WhatsApp") {
+			waError = ""
+		}
+		reply(w, map[string]any{"whatsapp": waStatus, "whatsappError": waError, "folio": f, "nombre": name, "telefono": phone, "estado": status, "inicio": start, "vence": expires, "personas": guests, "mesas": tables, "zona": zone, "tarifa": unit, "total": unit * len(tables), "ocasion": occasion, "notas": notes, "llegada": arrived, "checkout": s.Gateway != nil, "demo": demo}, err)
 	})
 }
 
@@ -204,6 +228,9 @@ func (s Service) AdminRoutes(m *http.ServeMux, admin *auth.Admin, r Repo) {
 		}
 		actor, _ := auth.UserFromContext(req.Context())
 		payID, err := r.ManualPayment(req.Context(), actor, f, in.Metodo, in.Referencia)
+		if err == nil && s.Notify != nil {
+			s.Notify()
+		}
 		reply(w, map[string]string{"id": payID}, err)
 	}))
 

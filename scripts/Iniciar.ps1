@@ -92,10 +92,19 @@ if ($hasWaNotifications -eq 'f') {
     ($migration -split '-- \+goose Down')[0] | psql @pgArgs -1 -f -
     Check-Step 'la migración de notificaciones WhatsApp'
 }
+$migration = Get-Content -Encoding UTF8 -Raw (Join-Path $root 'backend/internal/platform/db/migrations/00010_demo_ticket_whatsapp.sql')
+($migration -split '-- \+goose Down')[0] | psql @pgArgs -1 -f -
+Check-Step 'la migración de ticket, demo y WhatsApp'
+$migration = Get-Content -Encoding UTF8 -Raw (Join-Path $root 'backend/internal/platform/db/migrations/00011_floor_layout.sql')
+($migration -split '-- \+goose Down')[0] | psql @pgArgs -1 -f -
+Check-Step 'la migración del plano del salón'
+$migration = Get-Content -Encoding UTF8 -Raw (Join-Path $root 'backend/internal/platform/db/migrations/00012_reservation_changes.sql')
+($migration -split '-- \+goose Down')[0] | psql @pgArgs -1 -f -
+Check-Step 'la migración de avisos de cambio'
 $dotenv = Join-Path $root '.env'
 if (Test-Path $dotenv) {
     foreach ($line in Get-Content -Encoding UTF8 $dotenv) {
-        if ($line -match '^\s*(STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|PUBLIC_BASE_URL|WA_BRIDGE_URL|OWNER_WHATSAPP_PHONE)\s*=(.*)$') {
+        if ($line -match '^\s*(STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|PUBLIC_BASE_URL|WA_BRIDGE_URL|WA_BRIDGE_TOKEN|OWNER_WHATSAPP_PHONE)\s*=(.*)$') {
             $value = $Matches[2].Trim().Trim('"').Trim("'")
             if ($value) { [Environment]::SetEnvironmentVariable($Matches[1],$value,'Process') }
         }
@@ -115,7 +124,11 @@ try {
     go build -o $build ./cmd/api
     Check-Step 'la compilación de la API'
     if ($running) { $running | Stop-Process; $running | Wait-Process -ErrorAction SilentlyContinue }
-    Copy-Item -Force -LiteralPath $build -Destination $exe
+    # Windows puede tardar en soltar el ejecutable recién detenido.
+    for ($try = 1; $try -le 20; $try++) {
+        try { Copy-Item -Force -LiteralPath $build -Destination $exe -ErrorAction Stop; break }
+        catch { if ($try -eq 20) { throw }; Start-Sleep -Milliseconds 500 }
+    }
     Remove-Item -LiteralPath $build
     Start-Process $exe -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -RedirectStandardError (Join-Path $local 'api.log')
     Write-Output 'Demo local en http://127.0.0.1:8786'

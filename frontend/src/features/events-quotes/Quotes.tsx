@@ -64,7 +64,7 @@ export function Quotes(){
  const [rows,setRows]=useState<Quote[]>([]),[error,setError]=useState('')
  async function load(){try{setRows((await request('/api/admin/cotizaciones'))||[]);setError('')}catch(e){setError(String(e))}}
  useEffect(()=>{void load()},[])
- return <section><div className="section-head"><div><h2>Solicitudes de cotización recibidas</h2><p className="muted-sub">Solicitudes enviadas desde el sitio público</p></div></div>
- {error&&<p role="alert">{error}</p>}{!rows.length&&!error&&<p>No hay solicitudes recibidas.</p>}
+ return <section><div className="section-head"><div><h2>Solicitudes</h2><p className="muted-sub">Llegan desde «Cotizar un evento privado» en la página pública</p></div></div>
+ {error&&<p role="alert">{error}</p>}{!rows.length&&!error&&<div className="empty-state"><p>Aún no llegan solicitudes. Cuando un cliente pida cotizar un evento privado, aparece aquí con su fecha, número de invitados y contacto</p><a className="link-action" href="/#eventos" target="_blank" rel="noreferrer">Ver el formulario público</a></div>}
  {rows.map(q=><Editor key={q.ID} q={q} onSaved={load}/>)}</section>
 }

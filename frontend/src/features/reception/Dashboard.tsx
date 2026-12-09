@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import {
   addDaysIso,
   addMonthsIso,
+  capitalizeFirst,
   dayKey,
   formatDateShort,
   formatMoney,
@@ -14,7 +15,11 @@ import { states } from '../booking/Receipt'
 import { occasionOptions } from '../booking/occasions'
 import { EventsAdmin } from '../events-quotes/EventsAdmin'
 import { Quotes } from '../events-quotes/Quotes'
+import { FloorAdmin } from '../settings/FloorAdmin'
+import { MenuAdmin } from '../settings/MenuAdmin'
 import { SettingsAdmin } from '../settings/SettingsAdmin'
+import { WhatsAppAdmin } from '../settings/WhatsAppAdmin'
+import { Scanner } from './Scanner'
 import { AnalyticsPair, Statistics } from './Analytics'
 import { BrandMark } from './BrandMark'
 import { DateSelector } from './DateSelector'
@@ -34,14 +39,18 @@ type SessionUser = {
 
 type Section =
   | 'Inicio'
+  | 'Escanear QR'
   | 'Reservaciones'
   | 'Salón'
   | 'Cotizaciones'
   | 'Eventos'
   | 'Pagos'
   | 'Estadísticas'
+  | 'Plano del salón'
+  | 'WhatsApp'
+  | 'Carta'
   | 'Configuración'
-  | 'Módulos'
+  | 'Estado del sistema'
 type ResScope = 'vigentes' | 'dia' | 'todas'
 
 function Icon({
@@ -59,6 +68,10 @@ function Icon({
     | 'alert'
     | 'external'
     | 'logout'
+    | 'scan'
+    | 'chat'
+    | 'menu'
+    | 'floor'
 }) {
   const common = {
     width: 16,
@@ -92,6 +105,14 @@ function Icon({
       return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
     case 'external':
       return <svg {...common}><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+    case 'scan':
+      return <svg {...common}><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><rect x="7" y="7" width="10" height="10" rx="1" /></svg>
+    case 'chat':
+      return <svg {...common}><path d="M21 12a8 8 0 0 1-11.8 7L3 21l2-6.2A8 8 0 1 1 21 12Z" /></svg>
+    case 'floor':
+      return <svg {...common}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 12h7v9M14 3v6h7" /></svg>
+    case 'menu':
+      return <svg {...common}><path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z" /><path d="M8 9h8M8 13h6" /></svg>
     case 'logout':
       return <svg {...common}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
   }
@@ -99,60 +120,31 @@ function Icon({
 
 function ModulesStatus() {
   const [stripeStatus, setStripeStatus] = useState('Consultando')
+  const [waStatus, setWaStatus] = useState('Consultando')
   useEffect(() => {
+    fetch('/api/admin/whatsapp')
+      .then(r => r.json())
+      .then(d => setWaStatus(d.bot?.enLinea ? 'Operando' : 'Sin número vinculado'))
+      .catch(() => setWaStatus('Sin conexión'))
     fetch('/api/pagos/configuracion')
       .then(r => r.json())
-      .then(d => setStripeStatus(d.activo ? 'Modo de prueba' : 'Pendiente de configuración'))
+      .then(d => setStripeStatus(d.activo ? 'Modo de prueba' : 'Sin configurar'))
       .catch(() => setStripeStatus('Sin conexión'))
   }, [])
   const items = [
-    {
-      name: 'Acceso con usuarios, roles y permisos granulares',
-      status: 'Operando',
-      detail: 'Autenticación bcrypt, segregación de datos financieros en servidor y permiso de cobro manual',
-    },
-    {
-      name: 'Reservaciones, recepción y disponibilidad transaccional',
-      status: 'Operando',
-      detail: 'Alta desde panel, llegadas reales, cambio de mesas, reprogramación y cancelación',
-    },
-    {
-      name: 'Stripe Checkout, webhook idempotente, cobro manual y reembolsos',
-      status: stripeStatus,
-      detail: 'Verificación, liberación por rechazo, cobros manuales y reembolsos desde el panel',
-    },
-    {
-      name: 'Agenda, salón por zonas, estadísticas y exportación CSV/Excel',
-      status: 'Operando',
-      detail: 'Comensales atendidos por llegada real, ocupación y reportes diarios',
-    },
-    {
-      name: 'Eventos públicos del carrusel y bloqueos independientes',
-      status: 'Operando',
-      detail: 'Publicación de eventos en carrusel y bloqueo transaccional de zonas/mesas',
-    },
-    {
-      name: 'Cotizaciones y PDF',
-      status: 'Operando',
-      detail: 'Solicitudes, conceptos en MXN, PDF y conversión a evento privado',
-    },
-    {
-      name: 'Configuración general, tarifas, horarios, políticas y auditoría',
-      status: 'Operando',
-      detail: 'Administración desde panel y bitácora operativa en PostgreSQL',
-    },
-    {
-      name: 'WhatsApp Cloud API (aviso dueño y recordatorio 2h)',
-      status: 'Pendiente de activación',
-      detail: 'Requiere credenciales aprobadas de Meta Cloud API y plantillas activas',
-    },
+    { name: 'Reservaciones en línea', status: 'Operando', detail: 'Calendario, mapa de mesas, apartado de 15 minutos y ticket con QR' },
+    { name: 'Cobros', status: stripeStatus, detail: 'Pago con tarjeta en Stripe, cobro manual en recepción y reembolsos desde Pagos' },
+    { name: 'WhatsApp', status: waStatus, detail: 'Aviso al dueño, ticket al cliente y recordatorio 2 horas antes' },
+    { name: 'Entrada con QR', status: 'Operando', detail: 'Cada ticket entra una sola vez; recepción lo escanea con la cámara o el folio' },
+    { name: 'Eventos y cotizaciones', status: 'Operando', detail: 'Carrusel de eventos, bloqueo de mesas y cotizaciones en PDF' },
+    { name: 'Usuarios y bitácora', status: 'Operando', detail: 'Dueño y recepción con permisos separados; cada cambio queda registrado' },
   ]
   return (
     <>
       <div className="section-head">
         <div>
-          <h2>Módulos del sistema</h2>
-          <p className="muted-sub">Estado real frente al checklist de requisitos y arquitectura</p>
+          <h2>Qué está funcionando</h2>
+          <p className="muted-sub">Se revisa al abrir esta sección</p>
         </div>
       </div>
       <div className="modules-list">
@@ -164,7 +156,7 @@ function ModulesStatus() {
             </div>
             <span
               className={
-                item.status === 'Operando' || item.status === 'Modo de prueba'
+                item.status === 'Operando' || item.status.startsWith('Modo')
                   ? 'status-pill status-confirmada'
                   : 'status-pill status-apartado'
               }
@@ -292,6 +284,10 @@ export function Dashboard() {
   const dayConfirmed = dayReservations.filter(r => r.estado === 'confirmada')
   const dayGuests = dayConfirmed.reduce((n, r) => n + r.personas, 0)
   const occupiedTables = new Set(dayConfirmed.flatMap(r => r.mesas)).size
+  const dayArrived = dayConfirmed.filter(r => r.llegada).length
+  const dayArrivals = [...dayConfirmed].sort(
+    (a, b) => Number(Boolean(a.llegada)) - Number(Boolean(b.llegada)) || a.inicio.localeCompare(b.inicio)
+  )
   const dayCash = data?.cobros.find(c => c.dia === activeDay)?.total || 0
 
   const upcoming12m = useMemo(() => {
@@ -371,18 +367,22 @@ export function Dashboard() {
 
   const allNavItems: {
     id: Section
-    icon: 'home' | 'list' | 'grid' | 'card' | 'chart' | 'layers' | 'calendar' | 'settings'
+    icon: 'home' | 'list' | 'grid' | 'card' | 'chart' | 'layers' | 'calendar' | 'settings' | 'scan' | 'chat' | 'menu' | 'floor'
     ownerOnly?: boolean
   }[] = [
     { id: 'Inicio', icon: 'home' },
+    { id: 'Escanear QR', icon: 'scan' },
     { id: 'Reservaciones', icon: 'list' },
     { id: 'Salón', icon: 'grid' },
     { id: 'Cotizaciones', icon: 'list', ownerOnly: true },
     { id: 'Eventos', icon: 'calendar', ownerOnly: true },
     { id: 'Pagos', icon: 'card', ownerOnly: true },
     { id: 'Estadísticas', icon: 'chart', ownerOnly: true },
+    { id: 'Plano del salón', icon: 'floor', ownerOnly: true },
+    { id: 'WhatsApp', icon: 'chat', ownerOnly: true },
+    { id: 'Carta', icon: 'menu', ownerOnly: true },
     { id: 'Configuración', icon: 'settings', ownerOnly: true },
-    { id: 'Módulos', icon: 'layers', ownerOnly: true },
+    { id: 'Estado del sistema', icon: 'layers', ownerOnly: true },
   ]
 
   const navItems = allNavItems.filter(item => !item.ownerOnly || isOwner)
@@ -479,7 +479,7 @@ export function Dashboard() {
             <h1>{view}</h1>
             {data && (
               <p className="muted-sub">
-                {formatDateShort(data.ahora)} · Hora local {formatTime12(data.ahora)}
+                {capitalizeFirst(new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(data.ahora)))} · {formatTime12(data.ahora)}
               </p>
             )}
           </div>
@@ -514,10 +514,8 @@ export function Dashboard() {
                 <>
                   <div className="section-head">
                     <div>
-                      <h2>Resumen operativo</h2>
-                      <p className="muted-sub">
-                        El calendario marca las fechas que ya cuentan con reservaciones
-                      </p>
+                      <h2>{activeDay === todayStr ? 'Hoy' : capitalizeFirst(shortIsoDayYear(activeDay))}</h2>
+                      <p className="muted-sub">Cambia el día para ver otra fecha</p>
                     </div>
                     <DateSelector
                       value={activeDay}
@@ -556,7 +554,7 @@ export function Dashboard() {
                     >
                       <dt>Comensales en {shortIsoDay(activeDay)}</dt>
                       <dd>{dayGuests}</dd>
-                      <span className="kpi-meta">{arrivals.length} llegadas próximas</span>
+                      <span className="kpi-meta">{dayArrived} ya llegaron</span>
                     </button>
                     <button
                       type="button"
@@ -590,31 +588,44 @@ export function Dashboard() {
 
                   <div className="section-head">
                     <div>
-                      <h2>Próximas llegadas</h2>
-                      <p className="muted-sub">Reservaciones confirmadas ordenadas por fecha</p>
+                      <h2>Llegadas {activeDay === todayStr ? 'de hoy' : 'del ' + shortIsoDay(activeDay)}</h2>
+                      <p className="muted-sub">
+                        {dayConfirmed.length - dayArrived} por llegar · {dayArrived} ya entraron
+                      </p>
                     </div>
-                    <span>{arrivals.length} confirmadas</span>
+                    <button
+                      type="button"
+                      className="link-action"
+                      onClick={() => {
+                        setFilter('')
+                        setResScope('vigentes')
+                        setView('Reservaciones')
+                      }}
+                    >
+                      Ver próximas ({arrivals.length})
+                    </button>
                   </div>
-                  {arrivals.map(r => (
+                  {dayArrivals.map(r => (
                     <ReservationRow
                       key={r.folio}
                       r={r}
                       horarios={data.horarios}
                       mesasDetalle={data.mesasDetalle}
                       canManualPayment={canManualPayment}
+                      isOwner={isOwner}
                       onUpdated={load}
                     />
                   ))}
-                  {!arrivals.length && (
-                    <p className="empty">
-                      No hay llegadas confirmadas próximas
+                  {!dayArrivals.length && (
+                    <p className="empty-state">
+                      Sin reservaciones confirmadas para este día
                     </p>
                   )}
 
                   {(waiting.length > 0 || (isOwner && incidents.length > 0)) && (
                     <section className="actionables">
                       <div className="section-head">
-                        <h2>Pendientes accionables</h2>
+                        <h2>Por atender</h2>
                         <span>
                           {waiting.length + (isOwner ? incidents.length : 0)} por atender
                         </span>
@@ -643,6 +654,7 @@ export function Dashboard() {
                           horarios={data.horarios}
                           mesasDetalle={data.mesasDetalle}
                           canManualPayment={canManualPayment}
+                          isOwner={isOwner}
                           onUpdated={load}
                         />
                       ))}
@@ -653,15 +665,15 @@ export function Dashboard() {
                     <>
                       <div className="section-head">
                         <div>
-                          <h2>Gráficas y ocupación</h2>
-                          <p className="muted-sub">Últimos 7 días de ingresos y distribución del servicio</p>
+                          <h2>Últimos 7 días</h2>
+                          <p className="muted-sub">Ingresos por día de cobro y horas con más reservas</p>
                         </div>
                         <button
                           type="button"
                           className="secondary-action"
                           onClick={() => setView('Estadísticas')}
                         >
-                          Abrir estadísticas
+                          Ver estadísticas
                         </button>
                       </div>
                       <AnalyticsPair
@@ -678,13 +690,15 @@ export function Dashboard() {
                 <>
                   <div className="section-head">
                     <div>
-                      <h2>Reservaciones</h2>
-                      <p className="muted-sub">
+                      <h2>
                         {resScope === 'vigentes'
-                          ? 'Reservaciones vigentes ordenadas por fecha'
+                          ? 'Próximas'
                           : resScope === 'dia'
-                            ? `Fecha seleccionada: ${shortIsoDayYear(activeDay)}`
-                            : 'Historial completo registrado'}
+                            ? capitalizeFirst(shortIsoDayYear(activeDay))
+                            : 'Historial completo'}
+                      </h2>
+                      <p className="muted-sub">
+                        {shown.length} {shown.length === 1 ? 'reservación' : 'reservaciones'}
                       </p>
                     </div>
                     <div className="period-controls">
@@ -693,7 +707,7 @@ export function Dashboard() {
                         className="btn-gold"
                         onClick={() => setShowNewBooking(prev => !prev)}
                       >
-                        {showNewBooking ? 'Cerrar alta' : '+ Nueva reservación'}
+                        {showNewBooking ? 'Cerrar' : 'Nueva reservación'}
                       </button>
                       <div className="segmented" role="group" aria-label="Alcance de fechas">
                         <button
@@ -718,17 +732,19 @@ export function Dashboard() {
                           Todas
                         </button>
                       </div>
-                      <DateSelector
-                        value={activeDay}
-                        today={todayStr}
-                        maxDate={horizonEnd}
-                        reservedCounts={reservedCounts}
-                        onChange={next => {
-                          setSelectedDay(next)
-                          setResScope('dia')
-                        }}
-                        label="Filtrar por fecha"
-                      />
+                      {resScope === 'dia' && (
+                        <DateSelector
+                          value={activeDay}
+                          today={todayStr}
+                          maxDate={horizonEnd}
+                          reservedCounts={reservedCounts}
+                          onChange={next => {
+                            setSelectedDay(next)
+                            setResScope('dia')
+                          }}
+                          label="Filtrar por fecha"
+                        />
+                      )}
                     </div>
                   </div>
                   {showNewBooking && (
@@ -746,10 +762,10 @@ export function Dashboard() {
                   )}
                   <div className="filters">
                     <label>
-                      Buscar por nombre, teléfono, notas o folio
+                      Buscar
                       <input
                         type="search"
-                        placeholder="Buscar"
+                        placeholder="Nombre, teléfono o folio"
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                       />
@@ -787,10 +803,11 @@ export function Dashboard() {
                       horarios={data.horarios}
                       mesasDetalle={data.mesasDetalle}
                       canManualPayment={canManualPayment}
+                      isOwner={isOwner}
                       onUpdated={load}
                     />
                   ))}
-                  {!shown.length && <p className="empty">No hay reservaciones que coincidan</p>}
+                  {!shown.length && <p className="empty-state">Ninguna reservación coincide con la búsqueda</p>}
                 </>
               )}
 
@@ -802,6 +819,7 @@ export function Dashboard() {
                   bloqueos={data.bloqueos}
                   serviceHours={data.horarios}
                   nowDay={todayStr}
+                  nowIso={data.ahora}
                   reservedCounts={reservedCounts}
                 />
               )}
@@ -830,7 +848,11 @@ export function Dashboard() {
                 <SettingsAdmin currentUser={user?.usuario} onChanged={load} />
               )}
 
-              {view === 'Módulos' && isOwner && <ModulesStatus />}
+              {view === 'Estado del sistema' && isOwner && <ModulesStatus />}
+              {view === 'Escanear QR' && <Scanner onChecked={load} />}
+              {view === 'WhatsApp' && isOwner && <WhatsAppAdmin />}
+              {view === 'Carta' && isOwner && <MenuAdmin />}
+              {view === 'Plano del salón' && isOwner && <FloorAdmin />}
             </>
           )}
         </main>

@@ -38,6 +38,10 @@ func openTestDB(t *testing.T) *pgxpool.Pool {
 		"00006_quotes.sql",
 		"00007_operations.sql",
 		"00008_settings_and_audit.sql",
+		"00009_whatsapp_notifications.sql",
+		"00010_demo_ticket_whatsapp.sql",
+		"00011_floor_layout.sql",
+		"00012_reservation_changes.sql",
 	} {
 		raw, err := os.ReadFile("../../platform/db/migrations/" + file)
 		if err != nil {
@@ -48,6 +52,12 @@ func openTestDB(t *testing.T) *pgxpool.Pool {
 		up = strings.ReplaceAll(up, "CREATE TABLE", "CREATE TEMP TABLE")
 		if _, err = pool.Exec(ctx, up); err != nil {
 			t.Fatal(err)
+		}
+		if strings.HasPrefix(file, "00011") {
+			// Las pruebas usan el salón original de 6 mesas.
+			if _, err = pool.Exec(ctx, "DELETE FROM dining_tables WHERE id > 6"); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	return pool
@@ -103,12 +113,40 @@ func TestReceptionOperations(t *testing.T) {
 	}
 
 	// Change table of h1 to occupied table 2 must fail with ErrFull
-	if err := svc.ChangeTables(ctx, pool, recUser, h1.Folio, []int16{2}); !errors.Is(err, ErrFull) {
+	if err := svc.ChangeTables(ctx, pool, recUser, h1.Folio, []int16{2}, true); !errors.Is(err, ErrFull) {
 		t.Fatalf("esperaba ErrFull, obtuve %v", err)
 	}
 	// Change table of h1 to free table 4 must succeed
-	if err := svc.ChangeTables(ctx, pool, recUser, h1.Folio, []int16{4}); err != nil {
+	if err := svc.ChangeTables(ctx, pool, recUser, h1.Folio, []int16{4}, true); err != nil {
 		t.Fatal(err)
+	}
+
+	// Un apartado sin pagar no genera aviso de cambio: aún no tiene ticket.
+	var changes int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM reservation_changes WHERE folio=$1`, h1.Folio).Scan(&changes); err != nil || changes != 0 {
+		t.Fatalf("un apartado no debe avisar cambios: %d (%v)", changes, err)
+	}
+	// Una reserva confirmada sí: se guarda lo anterior y si se avisa al cliente.
+	h3, err := svc.AdminCreate(ctx, pool, ownerUser, AdminInput{
+		Input:       Input{Day: day, Hour: "15:00", Name: "Lucía", Phone: "6181234567", Guests: 2},
+		Tables:      []int16{5},
+		CobroManual: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Reschedule(ctx, pool, recUser, h3.Folio, day, "13:00", []int16{6}, false); err != nil {
+		t.Fatal(err)
+	}
+	var prevStart time.Time
+	var prevTables []int16
+	var notify bool
+	if err := pool.QueryRow(ctx, `SELECT prev_starts_at, prev_table_ids, notify_client FROM reservation_changes WHERE folio=$1`, h3.Folio).
+		Scan(&prevStart, &prevTables, &notify); err != nil {
+		t.Fatal(err)
+	}
+	if prevStart.In(zone).Format("15:04") != "15:00" || len(prevTables) != 1 || prevTables[0] != 5 || notify {
+		t.Fatalf("cambio mal registrado: %v %v %v", prevStart, prevTables, notify)
 	}
 
 	// Fill all 6 tables at 21:00 and verify reschedule fails without releasing h1's old slot
@@ -120,7 +158,7 @@ func TestReceptionOperations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := svc.Reschedule(ctx, pool, recUser, h1.Folio, day, "21:00", nil); !errors.Is(err, ErrFull) {
+	if err := svc.Reschedule(ctx, pool, recUser, h1.Folio, day, "21:00", nil, true); !errors.Is(err, ErrFull) {
 		t.Fatalf("esperaba ErrFull al reprogramar a turno lleno, obtuve %v", err)
 	}
 	// Verify h1 still holds 19:00
@@ -134,7 +172,7 @@ func TestReceptionOperations(t *testing.T) {
 	}
 
 	// Reschedule h1 to 17:00 succeeds
-	if err := svc.Reschedule(ctx, pool, recUser, h1.Folio, day, "17:00", nil); err != nil {
+	if err := svc.Reschedule(ctx, pool, recUser, h1.Folio, day, "17:00", nil, true); err != nil {
 		t.Fatal(err)
 	}
 

@@ -46,4 +46,8 @@ if [ "$(check_table whatsapp_notifications)" = "f" ]; then
   run_up "./internal/platform/db/migrations/00009_whatsapp_notifications.sql"
 fi
 
+run_up "./internal/platform/db/migrations/00010_demo_ticket_whatsapp.sql"
+run_up "./internal/platform/db/migrations/00011_floor_layout.sql"
+run_up "./internal/platform/db/migrations/00012_reservation_changes.sql"
+
 exec ./lugano

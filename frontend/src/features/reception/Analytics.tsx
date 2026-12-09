@@ -217,6 +217,24 @@ export function Statistics({
   const start = period==='hoy' ? selectedDay : period==='todo' ? dates[0] || todayStr : addDaysIso(end,period==='7d'?-6:-29)
   const daysSpan = 1 + Math.round((Date.parse(end)-Date.parse(start))/86400000)
   const totalCapacityMinutes = data.capacidadMinutos * daysSpan
+  const zoneRows = (() => {
+    const detail = data.mesasDetalle || []
+    const slots = Math.max(1, data.horarios.length) * daysSpan
+    const zones = new Map<string, { tables: number; used: number }>()
+    for (const t of detail) {
+      const z = zones.get(t.zona) || { tables: 0, used: 0 }
+      z.tables++
+      zones.set(t.zona, z)
+    }
+    for (const r of confirmed) {
+      for (const id of r.mesas) {
+        const zona = detail.find(t => t.id === id)?.zona
+        const z = zona ? zones.get(zona) : undefined
+        if (z) z.used++
+      }
+    }
+    return Array.from(zones.entries()).map(([zona, z]) => ({ zona, pct: (100 * z.used) / (z.tables * slots) }))
+  })()
   const occupancy = totalCapacityMinutes ? (100 * minutes) / totalCapacityMinutes : 0
   const totalCash = filteredCash.reduce((n, c) => n + c.total, 0)
   const totalPayments = filteredCash.reduce((n, c) => n + c.cantidad, 0)
@@ -278,8 +296,8 @@ export function Statistics({
     <>
       <div className="section-head">
         <div>
-          <h2>Estadísticas y ocupación</h2>
-          <p className="muted-sub">Ingresos por fecha de cobro y visitas por fecha de servicio</p>
+          <h2>{period === 'hoy' ? 'Un día' : period === '7d' ? 'Últimos 7 días' : period === '30d' ? 'Últimos 30 días' : 'Todo el historial'}</h2>
+          <p className="muted-sub">Ingresos por fecha de cobro; visitas por fecha de servicio</p>
         </div>
         <div className="period-controls">
           <div className="segmented" role="group" aria-label="Periodo del reporte">
@@ -321,30 +339,46 @@ export function Statistics({
         <div className="kpi-card">
           <dt>Ingresos aprobados</dt>
           <dd>{formatMoney(totalCash)}</dd>
-          <span className="kpi-meta">{totalPayments} cobros en el periodo</span>
+          <span className="kpi-meta">{totalPayments} cobros</span>
         </div>
         <div className="kpi-card">
           <dt>Reservaciones confirmadas</dt>
           <dd>{confirmed.length}</dd>
-          <span className="kpi-meta">de {filteredRes.length} registradas</span>
+          <span className="kpi-meta">de {filteredRes.length} solicitadas</span>
         </div>
         <div className="kpi-card">
-          <dt>Comensales atendidos</dt>
+          <dt>Comensales que llegaron</dt>
           <dd>{attendedGuests}</dd>
           <span className="kpi-meta">
-            {attended.length} con llegada · {confirmedGuests} confirmados
+            de {confirmedGuests} esperados
           </span>
         </div>
         <div className="kpi-card">
-          <dt>Ocupación en minutos</dt>
+          <dt>Ocupación del salón</dt>
           <dd>{occupancy.toLocaleString('es-MX', { maximumFractionDigits: 1 })}%</dd>
           <span className="kpi-meta">
-            {minutes.toLocaleString('es-MX')} de {totalCapacityMinutes.toLocaleString('es-MX')} min
+            {Math.round(minutes / 60).toLocaleString('es-MX')} de {Math.round(totalCapacityMinutes / 60).toLocaleString('es-MX')} horas-mesa
           </span>
         </div>
       </dl>
 
       <AnalyticsPair series={chartSeries} peakHours={peakHours} reservas={filteredRes} />
+
+      {zoneRows.length > 1 && (
+        <div className="panel-card zone-usage">
+          <h3>Ocupación por zona</h3>
+          <div className="bars">
+            {zoneRows.map(z => (
+              <div key={z.zona}>
+                <span>{z.zona}</span>
+                <meter min={0} max={100} value={z.pct} aria-label={z.zona} />
+                <b>{z.pct.toLocaleString('es-MX', { maximumFractionDigits: 0 })}%</b>
+              </div>
+            ))}
+          </div>
+          <p className="muted-sub">Turnos reservados entre turnos disponibles de cada zona en el periodo</p>
+        </div>
+      )}
     </>
   )
 }

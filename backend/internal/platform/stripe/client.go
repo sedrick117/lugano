@@ -102,9 +102,9 @@ func (c Client) request(ctx context.Context, method, path string, form url.Value
 	return json.NewDecoder(res.Body).Decode(out)
 }
 func (c Client) CreateSession(ctx context.Context, o payments.Order) (payments.Session, error) {
-	back := c.PublicURL + "/?reserva=" + url.QueryEscape(o.Folio)
+	back := c.PublicURL + "/pago/" + url.PathEscape(o.Folio)
 	form := url.Values{"mode": {"payment"}, "allowed_payment_method_types[]": {"card"}, "locale": {"es"}, "client_reference_id": {o.Folio},
-		"success_url": {back + "&session_id={CHECKOUT_SESSION_ID}"}, "cancel_url": {back},
+		"success_url": {back + "?session_id={CHECKOUT_SESSION_ID}"}, "cancel_url": {back},
 		"line_items[0][quantity]": {strconv.Itoa(o.Tables)}, "line_items[0][price_data][currency]": {"mxn"},
 		"line_items[0][price_data][unit_amount]": {strconv.Itoa(o.Unit * 100)}, "line_items[0][price_data][product_data][name]": {"Apartado de mesa · Lugano"}}
 	var s session

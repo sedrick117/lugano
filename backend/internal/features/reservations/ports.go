@@ -21,11 +21,20 @@ type Hold struct {
 type Store interface {
 	Free(context.Context, time.Time) (int, error)
 	Reserve(context.Context, Input, time.Time, int) (Hold, error)
+	Floor(context.Context, time.Time) ([]TableInfo, error)
 }
 type Service struct {
 	Store Store
 	Zone  *time.Location
 	Now   func() time.Time
+	// Notify despierta el envío de WhatsApp tras un alta cobrada o un cambio (opcional).
+	Notify func()
+}
+
+func (s Service) wake() {
+	if s.Notify != nil {
+		s.Notify()
+	}
 }
 
 const UnitPrice = 100

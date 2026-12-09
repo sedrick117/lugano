@@ -46,7 +46,7 @@ func TestCheckout(t *testing.T) {
 func TestSync(t *testing.T) {
 	l := &fakeLedger{}
 	g := fakeGateway{p: Payment{ID: "1", Reference: "ref", Amount: "100", Updated: time.Now()}}
-	s := Service{g, l}
+	s := Service{Gateway: g, Ledger: l}
 	ctx := context.Background()
 	if s.Sync(ctx, "1", "ref") != nil || l.calls != 1 {
 		t.Fatal("missing record")

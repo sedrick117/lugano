@@ -6,6 +6,8 @@ import (
 	"lugano/internal/features/reservations"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 	_ "time/tzdata"
 
@@ -41,7 +43,7 @@ func main() {
 			}
 		}
 	}()
-	mux.Handle("/", http.FileServer(http.Dir("../frontend/dist")))
+	mux.Handle("/", spa("../frontend/dist"))
 	addr := "127.0.0.1:8786"
 	if port := os.Getenv("PORT"); port != "" {
 		addr = "0.0.0.0:" + port
@@ -49,4 +51,24 @@ func main() {
 	server := http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	log.Println("Lugano en http://" + server.Addr)
 	log.Fatal(server.ListenAndServe())
+}
+
+// spa sirve los archivos del sitio y responde index.html en las rutas de la
+// aplicación (/pago/..., /ticket/..., /admin/...) para que funcionen al recargar.
+func spa(dir string) http.Handler {
+	files := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clean := filepath.ToSlash(filepath.Clean("/" + r.URL.Path))
+		if clean != "/" && !strings.HasPrefix(clean, "/api/") && filepath.Ext(clean) == "" {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(clean))); err != nil {
+				w.Header().Set("Cache-Control", "no-cache")
+				http.ServeFile(w, r, filepath.Join(dir, "index.html"))
+				return
+			}
+		}
+		if strings.HasPrefix(clean, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		files.ServeHTTP(w, r)
+	})
 }

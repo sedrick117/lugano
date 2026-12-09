@@ -2,23 +2,36 @@ package notifications
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"strings"
 	"time"
 )
 
-// Worker procesa periódicamente avisos al dueño y recordatorios 2 horas antes al cliente.
+// Worker envía por WhatsApp: el aviso a dueño y recepción y la confirmación al
+// cliente cuando una reserva se paga, y el recordatorio dos horas antes.
 type Worker struct {
-	Store      Store
-	Sender     Sender
-	Zone       *time.Location
-	Now        func() time.Time
+	Store  Store
+	Sender Sender
+	Zone   *time.Location
+	Now    func() time.Time
+	// OwnerPhone es el respaldo de .env si el panel no tiene destinatarios.
 	OwnerPhone string
 	PublicURL  string
+	Kick       chan struct{}
 }
 
-// Run ejecuta el ciclo de notificaciones cada 30 segundos hasta que el contexto se cancele.
+// Wake pide un ciclo inmediato sin bloquear (por ejemplo, tras un pago).
+func (w Worker) Wake() {
+	if w.Kick == nil {
+		return
+	}
+	select {
+	case w.Kick <- struct{}{}:
+	default:
+	}
+}
+
+// Run procesa cada 30 segundos o en cuanto alguien llama a Wake.
 func (w Worker) Run(ctx context.Context) {
 	w.ProcessOnce(ctx)
 	ticker := time.NewTicker(30 * time.Second)
@@ -28,132 +41,126 @@ func (w Worker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			w.ProcessOnce(ctx)
+		case <-w.Kick:
 		}
+		w.ProcessOnce(ctx)
 	}
 }
 
-// ProcessOnce procesa un lote de avisos al dueño y recordatorios próximos.
-func (w Worker) ProcessOnce(ctx context.Context) {
-	now := time.Now()
+func (w Worker) now() time.Time {
 	if w.Now != nil {
-		now = w.Now()
+		return w.Now()
 	}
+	return time.Now()
+}
 
-	alerts, err := w.Store.ListPendingOwnerAlerts(ctx, 20)
+// deliver manda un aviso una sola vez por folio, tipo y destinatario.
+func (w Worker) deliver(ctx context.Context, folio, kind, to, body string) {
+	w.deliverChange(ctx, folio, kind, to, body, 0)
+}
+
+// deliverChange es deliver para el aviso de un cambio concreto.
+func (w Worker) deliverChange(ctx context.Context, folio, kind, to, body string, changeID int64) {
+	id, claimed, err := w.Store.Claim(ctx, folio, kind, to, body, changeID)
 	if err != nil {
-		log.Printf("[whatsapp] error consultando owner_alerts: %v", err)
-	} else {
-		for _, item := range alerts {
-			recipient := strings.TrimSpace(w.OwnerPhone)
-			if recipient == "" {
-				recipient = strings.TrimSpace(item.OwnerPhone)
-			}
+		log.Printf("[whatsapp] no se pudo registrar %s de %s: %v", kind, folio, err)
+		return
+	}
+	if !claimed {
+		return
+	}
+	if to == "" {
+		_ = w.Store.Finish(ctx, id, "failed", "", "Falta configurar el número de destino en Administración › WhatsApp")
+		return
+	}
+	extID, sendErr := w.Sender.SendText(ctx, to, body)
+	if sendErr != nil {
+		log.Printf("[whatsapp] fallo %s folio %s: %v", kind, folio, sendErr)
+		_ = w.Store.Finish(ctx, id, "failed", "", sendErr.Error())
+		return
+	}
+	_ = w.Store.Finish(ctx, id, "sent", extID, "")
+}
+
+func (w Worker) recipients(ctx context.Context) []string {
+	list, err := w.Store.Recipients(ctx)
+	if err != nil {
+		log.Printf("[whatsapp] error leyendo destinatarios: %v", err)
+	}
+	out := []string{}
+	for _, p := range list {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(w.OwnerPhone) != "" {
+		out = append(out, strings.TrimSpace(w.OwnerPhone))
+	}
+	return out
+}
+
+// ProcessOnce procesa un lote de confirmaciones y recordatorios.
+func (w Worker) ProcessOnce(ctx context.Context) {
+	confirmed, err := w.Store.ListPendingConfirmations(ctx, 20)
+	if err != nil {
+		log.Printf("[whatsapp] error consultando confirmaciones: %v", err)
+	}
+	if len(confirmed) > 0 {
+		owners := w.recipients(ctx)
+		if len(owners) == 0 {
+			owners = []string{""}
+		}
+		for _, item := range confirmed {
 			body := w.FormatOwnerAlert(item)
-			if recipient == "" {
-				_ = w.Store.RecordResult(ctx, item.Folio, KindOwnerAlert, "", body, "failed", "", "Falta configurar el teléfono WhatsApp del dueño")
-				continue
+			for _, to := range owners {
+				w.deliver(ctx, item.Folio, KindOwnerAlert, to, body)
 			}
-			extID, sendErr := w.Sender.SendText(ctx, recipient, body)
-			if sendErr != nil {
-				log.Printf("[whatsapp] fallo aviso dueño folio %s: %v", item.Folio, sendErr)
-				_ = w.Store.RecordResult(ctx, item.Folio, KindOwnerAlert, recipient, body, "failed", "", sendErr.Error())
-				continue
+			if item.GuestPhone != "" {
+				w.deliver(ctx, item.Folio, KindClientConfirmation, item.GuestPhone, w.FormatClientConfirmation(item))
 			}
-			_ = w.Store.RecordResult(ctx, item.Folio, KindOwnerAlert, recipient, body, "sent", extID, "")
+			if err := w.Store.MarkConfirmationProcessed(ctx, item.Folio); err != nil {
+				log.Printf("[whatsapp] no se pudo cerrar la confirmación %s: %v", item.Folio, err)
+			}
 		}
 	}
 
-	reminders, err := w.Store.ListPendingClientReminders(ctx, now, 20)
+	changes, err := w.Store.ListPendingChanges(ctx, 20)
+	if err != nil {
+		log.Printf("[whatsapp] error consultando cambios: %v", err)
+	}
+	if len(changes) > 0 {
+		owners := w.recipients(ctx)
+		if len(owners) == 0 {
+			owners = []string{""}
+		}
+		for _, ch := range changes {
+			body := w.FormatOwnerChange(ch)
+			for _, to := range owners {
+				w.deliverChange(ctx, ch.Now.Folio, KindOwnerChange, to, body, ch.ID)
+			}
+			if ch.NotifyClient && ch.Now.GuestPhone != "" {
+				w.deliverChange(ctx, ch.Now.Folio, KindClientChange, ch.Now.GuestPhone, w.FormatClientChange(ch), ch.ID)
+			}
+			if err := w.Store.MarkChangeProcessed(ctx, ch.ID); err != nil {
+				log.Printf("[whatsapp] no se pudo cerrar el cambio %d: %v", ch.ID, err)
+			}
+		}
+	}
+
+	holds, err := w.Store.ListUnpaidHolds(ctx, w.now(), 20)
+	if err != nil {
+		log.Printf("[whatsapp] error consultando apartados sin pagar: %v", err)
+	}
+	for _, item := range holds {
+		w.deliver(ctx, item.Folio, KindClientPending, item.GuestPhone, w.FormatClientPending(item))
+	}
+
+	reminders, err := w.Store.ListPendingClientReminders(ctx, w.now(), 20)
 	if err != nil {
 		log.Printf("[whatsapp] error consultando recordatorios 2h: %v", err)
-	} else {
-		for _, item := range reminders {
-			body := w.FormatClientReminder(item)
-			extID, sendErr := w.Sender.SendText(ctx, item.GuestPhone, body)
-			if sendErr != nil {
-				log.Printf("[whatsapp] fallo recordatorio cliente folio %s: %v", item.Folio, sendErr)
-				_ = w.Store.RecordResult(ctx, item.Folio, KindClientReminder, item.GuestPhone, body, "failed", "", sendErr.Error())
-				continue
-			}
-			_ = w.Store.RecordResult(ctx, item.Folio, KindClientReminder, item.GuestPhone, body, "sent", extID, "")
-		}
+		return
 	}
-}
-
-// FormatOwnerAlert construye el mensaje para el dueño con todos los detalles de la reservación.
-func (w Worker) FormatOwnerAlert(item ReservationContext) string {
-	localTime := item.StartsAt
-	if w.Zone != nil {
-		localTime = localTime.In(w.Zone)
+	for _, item := range reminders {
+		w.deliver(ctx, item.Folio, KindClientReminder, item.GuestPhone, w.FormatClientReminder(item))
 	}
-	fecha := localTime.Format("02/01/2006")
-	hora := localTime.Format("15:04")
-	mesas := formatTables(item.TableIDs)
-	importe := len(item.TableIDs) * item.UnitPriceMXN
-	telefono := item.GuestPhone
-	if telefono == "" {
-		telefono = "Sin teléfono"
-	}
-	ocasion := item.Occasion
-	if ocasion == "" {
-		ocasion = "Estándar"
-	}
-	baseURL := strings.TrimRight(w.PublicURL, "/")
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:8786"
-	}
-
-	return fmt.Sprintf(
-		"🍽️ *Nueva reservación confirmada en Lugano*\n\n"+
-			"🧾 *Folio:* %s\n"+
-			"👤 *Cliente:* %s\n"+
-			"📱 *Teléfono:* %s\n"+
-			"📅 *Fecha:* %s\n"+
-			"🕒 *Hora:* %s hrs\n"+
-			"👥 *Invitados:* %d\n"+
-			"🪑 *Mesa(s):* %s\n"+
-			"🎉 *Ocasión:* %s\n"+
-			"💳 *Importe:* $%d MXN\n\n"+
-			"🔗 *Detalle:* %s/comprobante?folio=%s",
-		item.Folio, item.GuestName, telefono, fecha, hora, item.Guests, mesas, ocasion, importe, baseURL, item.Folio,
-	)
-}
-
-// FormatClientReminder construye el recordatorio 2 horas antes para el cliente.
-func (w Worker) FormatClientReminder(item ReservationContext) string {
-	localTime := item.StartsAt
-	if w.Zone != nil {
-		localTime = localTime.In(w.Zone)
-	}
-	hora := localTime.Format("15:04")
-	fecha := localTime.Format("02/01/2006")
-	mesas := formatTables(item.TableIDs)
-	lugar := strings.TrimSpace(item.ContactAddress)
-	if lugar == "" {
-		lugar = "Blvd. Guadiana L18 y L19, Fracc. Lomas del Parque"
-	}
-
-	return fmt.Sprintf(
-		"✨ *¡Hola %s!* Te recordamos tu reservación en *Lugano* dentro de aproximadamente 2 horas:\n\n"+
-			"📅 *Fecha:* %s\n"+
-			"🕒 *Hora:* %s hrs\n"+
-			"🪑 *Mesa(s):* %s\n"+
-			"👥 *Invitados:* %d\n"+
-			"📍 *Lugar:* Lugano — %s\n"+
-			"🧾 *Folio:* %s\n\n"+
-			"🥂 ¡Te esperamos!",
-		item.GuestName, fecha, hora, mesas, item.Guests, lugar, item.Folio,
-	)
-}
-
-func formatTables(ids []int16) string {
-	if len(ids) == 0 {
-		return "Por asignar"
-	}
-	parts := make([]string, len(ids))
-	for i, id := range ids {
-		parts[i] = fmt.Sprintf("Mesa %d", id)
-	}
-	return strings.Join(parts, ", ")
 }

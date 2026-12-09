@@ -1,7 +1,37 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { formatDateShort, formatTime12 } from '../../shared/format'
+import { formatSlot12, formatDateShort, formatTime12 } from '../../shared/format'
 import type { TableDetail } from '../reception/types'
+
+const actionLabels: Record<string, string> = {
+  aceptar_cotizacion: 'Aceptó una cotización',
+  actualizar_configuracion: 'Cambió la configuración',
+  agregar_mesa: 'Agregó una mesa',
+  alta_manual: 'Creó una reservación',
+  alta_manual_pagada: 'Creó una reservación pagada',
+  cambiar_mesas: 'Cambió de mesa',
+  cobro_manual: 'Registró un cobro manual',
+  configurar_whatsapp: 'Cambió WhatsApp',
+  crear_bloqueo: 'Bloqueó mesas',
+  crear_evento: 'Creó un evento',
+  crear_usuario: 'Creó un usuario',
+  editar_carta: 'Editó la carta',
+  editar_evento: 'Editó un evento',
+  editar_mesa: 'Editó una mesa',
+  editar_reservacion: 'Editó una reservación',
+  editar_usuario: 'Editó un usuario',
+  eliminar_bloqueo: 'Quitó un bloqueo',
+  eliminar_evento: 'Eliminó un evento',
+  eliminar_mesa: 'Eliminó una mesa',
+  eliminar_reservacion: 'Eliminó una reservación',
+  ocultar_evento: 'Ocultó un evento',
+  pago_demo: 'Pagó con el pago de prueba',
+  publicar_evento: 'Publicó un evento',
+  registrar_entrada_qr: 'Registró la entrada con QR',
+  registrar_llegada: 'Registró la llegada',
+  reprogramar: 'Reprogramó una reservación',
+  reembolso: 'Emitió un reembolso',
+}
 
 type AdminConfigPayload = {
   config: {
@@ -52,6 +82,8 @@ export function SettingsAdmin({
   const [tarifa, setTarifa] = useState(100)
   const [vigencia, setVigencia] = useState(15)
   const [horariosText, setHorariosText] = useState('13:00, 15:00, 17:00, 19:00, 21:00')
+  const [newHour, setNewHour] = useState('')
+  const hourList = horariosText.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean)
   const [politica, setPolitica] = useState('')
   const [direccion, setDireccion] = useState('')
   const [telefonos, setTelefonos] = useState('')
@@ -59,9 +91,6 @@ export function SettingsAdmin({
   const [whatsapp, setWhatsapp] = useState('')
 
   // New table
-  const [newTableId, setNewTableId] = useState('')
-  const [newTableZone, setNewTableZone] = useState('Salón principal')
-  const [zoneEdits, setZoneEdits] = useState<Record<number, string>>({})
 
   // New user
   const [newUsername, setNewUsername] = useState('')
@@ -84,7 +113,6 @@ export function SettingsAdmin({
       setTelefonos(d.config.telefonos)
       setInstagram(d.config.instagram)
       setWhatsapp(d.config.whatsappTelefono)
-      setZoneEdits(Object.fromEntries(d.mesas.map(m => [m.id, m.zona])))
       setErr('')
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error al cargar configuración.')
@@ -126,71 +154,6 @@ export function SettingsAdmin({
       await onChanged?.()
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Error al guardar configuración.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function addTable(e: FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setMsg('')
-    setErr('')
-    try {
-      const res = await fetch('/api/admin/mesas', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: Number(newTableId), zona: newTableZone }),
-      })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'No se pudo agregar la mesa.')
-      setNewTableId('')
-      setMsg('Mesa agregada al salón.')
-      await load()
-      await onChanged?.()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Error al agregar mesa.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function saveTableZone(id: number) {
-    setBusy(true)
-    setMsg('')
-    setErr('')
-    try {
-      const res = await fetch(`/api/admin/mesas/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ zona: zoneEdits[id] || '' }),
-      })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'No se pudo actualizar la zona.')
-      setMsg(`Zona de Mesa ${id} actualizada.`)
-      await load()
-      await onChanged?.()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Error al actualizar zona.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function removeTable(id: number) {
-    if (!confirm(`¿Eliminar Mesa ${id}? Solo es posible si no tiene reservaciones activas.`)) return
-    setBusy(true)
-    setMsg('')
-    setErr('')
-    try {
-      const res = await fetch(`/api/admin/mesas/${id}`, { method: 'DELETE' })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'No se pudo eliminar la mesa.')
-      setMsg(`Mesa ${id} eliminada.`)
-      await load()
-      await onChanged?.()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Error al eliminar mesa.')
     } finally {
       setBusy(false)
     }
@@ -267,9 +230,9 @@ export function SettingsAdmin({
 
       <div className="section-head">
         <div>
-          <h2>Tarifas, horarios, políticas y contacto</h2>
+          <h2>Reservaciones y contacto</h2>
           <p className="muted-sub">
-            Se reflejan inmediatamente en el formulario de reservación y pie del sitio público
+            Los cambios se ven al momento en la página pública
           </p>
         </div>
       </div>
@@ -297,10 +260,37 @@ export function SettingsAdmin({
             onChange={e => setVigencia(Number(e.target.value))}
           />
         </label>
-        <label className="full-span">
-          Horarios de turno (24h separados por coma, ej. 13:00, 15:00, 17:00, 19:00, 21:00)
-          <input required value={horariosText} onChange={e => setHorariosText(e.target.value)} />
-        </label>
+        <div className="full-span hours-field">
+          <span className="field-label">Horarios de reservación</span>
+          <div className="hour-chips">
+            {hourList.map(h => (
+              <span key={h} className="hour-chip">
+                {formatSlot12(h)}
+                <button
+                  type="button"
+                  aria-label={`Quitar ${formatSlot12(h)}`}
+                  onClick={() => setHorariosText(hourList.filter(x => x !== h).join(', '))}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                </button>
+              </span>
+            ))}
+            <span className="hour-add">
+              <input type="time" step={900} aria-label="Nuevo horario" value={newHour} onChange={e => setNewHour(e.target.value)} />
+              <button
+                type="button"
+                className="secondary-action"
+                disabled={!newHour || hourList.includes(newHour)}
+                onClick={() => {
+                  setHorariosText([...hourList, newHour].sort().join(', '))
+                  setNewHour('')
+                }}
+              >
+                Agregar
+              </button>
+            </span>
+          </div>
+        </div>
         <label className="full-span">
           Política de apartado y cancelación
           <textarea required maxLength={500} value={politica} onChange={e => setPolitica(e.target.value)} />
@@ -309,94 +299,34 @@ export function SettingsAdmin({
           Dirección del restaurante
           <input required maxLength={200} value={direccion} onChange={e => setDireccion(e.target.value)} />
         </label>
-        <label>
-          Teléfonos de contacto
+        <label className="full-span">
+          Teléfonos de contacto (sepáralos con «·»)
           <input required maxLength={160} value={telefonos} onChange={e => setTelefonos(e.target.value)} />
         </label>
         <label>
           Instagram
           <input required maxLength={60} value={instagram} onChange={e => setInstagram(e.target.value)} />
         </label>
-        <label>
-          WhatsApp del restaurante (avisos)
-          <input maxLength={30} placeholder="+52618..." value={whatsapp} onChange={e => setWhatsapp(e.target.value)} />
-        </label>
+        <p className="muted-sub full-span">
+          El número del bot y quién recibe los avisos se cambian en WhatsApp. Mesas y zonas, en Plano del salón
+        </p>
         <div className="full-span admin-inline-row">
           <button type="submit" className="btn-gold" disabled={busy}>
             {busy ? 'Guardando…' : 'Guardar configuración'}
           </button>
-          <span className="muted-sub">
-            Stripe Checkout: {data.config.stripeActivo ? 'Activo (prueba)' : 'Pendiente'} · Webhook:{' '}
-            {data.config.webhookActivo ? 'Secreto configurado' : 'Sin STRIPE_WEBHOOK_SECRET en .env'}
-          </span>
         </div>
       </form>
 
-      <div className="section-head">
-        <div>
-          <h2>Mesas y zonas del salón</h2>
-          <p className="muted-sub">{data.mesas.length} mesas configuradas</p>
-        </div>
-      </div>
-
-      <div className="panel-card">
-        <div className="modules-list" style={{ marginBottom: 16 }}>
-          {data.mesas.map(m => (
-            <div key={m.id} className="module-row">
-              <strong>Mesa {m.id}</strong>
-              <div className="admin-inline-row">
-                <input
-                  aria-label={`Zona de mesa ${m.id}`}
-                  value={zoneEdits[m.id] ?? m.zona}
-                  onChange={e => setZoneEdits(prev => ({ ...prev, [m.id]: e.target.value }))}
-                />
-                <button
-                  type="button"
-                  className="secondary-action"
-                  disabled={busy}
-                  onClick={() => void saveTableZone(m.id)}
-                >
-                  Guardar zona
-                </button>
-                <button
-                  type="button"
-                  className="danger-action"
-                  disabled={busy || data.mesas.length <= 1}
-                  onClick={() => void removeTable(m.id)}
-                >
-                  Quitar
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <form className="admin-inline-row" onSubmit={addTable}>
-          <label>
-            Número de mesa
-            <input
-              type="number"
-              min={1}
-              max={200}
-              required
-              placeholder="7"
-              value={newTableId}
-              onChange={e => setNewTableId(e.target.value)}
-            />
-          </label>
-          <label>
-            Zona
-            <input
-              required
-              maxLength={60}
-              value={newTableZone}
-              onChange={e => setNewTableZone(e.target.value)}
-            />
-          </label>
-          <button type="submit" className="btn-gold" disabled={busy}>
-            Agregar mesa
-          </button>
-        </form>
+      <div className="panel-card pay-status">
+        <span className={`status-pill ${data.config.stripeActivo ? 'status-confirmada' : 'status-apartado'}`}>
+          <span className="status-dot" aria-hidden="true" />
+          Pagos con tarjeta: {data.config.stripeActivo ? 'activos en modo de prueba' : 'sin configurar'}
+        </span>
+        <span className="muted-sub">
+          {data.config.webhookActivo
+            ? 'Stripe confirma los pagos automáticamente'
+            : 'Falta STRIPE_WEBHOOK_SECRET en el servidor: los pagos se confirman al volver el cliente a la página'}
+        </span>
       </div>
 
       <div className="section-head">
@@ -540,8 +470,8 @@ export function SettingsAdmin({
 
       <div className="section-head">
         <div>
-          <h2>Bitácora de auditoría operativa</h2>
-          <p className="muted-sub">Últimos movimientos de reservas, pagos, eventos y configuración</p>
+          <h2>Bitácora</h2>
+          <p className="muted-sub">Quién cambió qué y cuándo</p>
         </div>
       </div>
 
@@ -551,10 +481,9 @@ export function SettingsAdmin({
             <thead>
               <tr>
                 <th>Fecha</th>
-                <th>Usuario</th>
-                <th>Acción</th>
-                <th>Referencia</th>
-                <th>Detalle</th>
+                <th>Quién</th>
+                <th>Qué hizo</th>
+                <th>Sobre</th>
               </tr>
             </thead>
             <tbody>
@@ -563,17 +492,21 @@ export function SettingsAdmin({
                   <td data-label="Fecha">
                     {formatDateShort(a.fecha)} · {formatTime12(a.fecha)}
                   </td>
-                  <td data-label="Usuario">@{a.actor}</td>
-                  <td data-label="Acción">{a.accion}</td>
-                  <td data-label="Referencia"><code>{a.referencia}</code></td>
-                  <td data-label="Detalle">{a.detalle || '—'}</td>
+                  <td data-label="Quién">{a.actor === 'cliente' ? 'Cliente' : '@' + a.actor}</td>
+                  <td data-label="Qué hizo">{actionLabels[a.accion] || a.accion.replace(/_/g, ' ')}</td>
+                  <td data-label="Sobre">
+                    {a.detalle || '—'}
+                    <div className="pay-ref" title={a.referencia}>
+                      {/^[0-9a-f-]{36}$/.test(a.referencia) ? 'Folio ' + a.referencia.slice(0, 8).toUpperCase() : a.referencia}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : (
-        <p className="empty">Aún no hay movimientos registrados en la bitácora.</p>
+        <p className="empty-state">Aún no hay movimientos</p>
       )}
     </div>
   )

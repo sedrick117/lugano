@@ -14,12 +14,32 @@ type stub struct {
 }
 
 func (f *stub) Free(context.Context, time.Time) (int, error) { return f.n, f.err }
-func (f *stub) Reserve(_ context.Context, _ Input, _ time.Time, n int) (Hold, error) {
+func (f *stub) Reserve(_ context.Context, _ Input, _ time.Time, guests int) (Hold, error) {
 	f.calls++
+	n := countTables(guests)
 	return Hold{Tables: n, Total: n * UnitPrice}, f.err
 }
+func (f *stub) Floor(context.Context, time.Time) ([]TableInfo, error) {
+	out := []TableInfo{}
+	for i := 1; i <= 6; i++ {
+		out = append(out, TableInfo{ID: int16(i), Zona: "Salón", Free: i <= f.n})
+	}
+	return out, f.err
+}
+
+func TestFloorSuggestsTablesForGroup(t *testing.T) {
+	s := service(&stub{n: 3})
+	plan, err := s.Floor(context.Background(), "2026-12-08", "19:00", 7)
+	if err != nil || plan.Needed != 2 || len(plan.Suggested) != 2 || plan.Zone != "Salón" {
+		t.Fatal(plan, err)
+	}
+	if _, err := s.Floor(context.Background(), "2026-12-08", "10:00", 2); err != ErrInvalid {
+		t.Fatal("hora fuera de servicio debe ser inválida", err)
+	}
+}
+
 func service(f *stub) Service {
-	return Service{f, time.UTC, func() time.Time { return time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC) }}
+	return Service{Store: f, Zone: time.UTC, Now: func() time.Time { return time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC) }}
 }
 func TestAvailability(t *testing.T) {
 	f := &stub{n: 2}

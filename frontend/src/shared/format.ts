@@ -10,12 +10,13 @@ export function dayKey(value: string) {
 }
 
 export function formatTime12(value: string) {
-  return new Intl.DateTimeFormat('es-MX', {
+  const hhmm = new Intl.DateTimeFormat('en-GB', {
     timeZone: TZ,
-    hour: 'numeric',
+    hour: '2-digit',
     minute: '2-digit',
-    hour12: true,
+    hourCycle: 'h23',
   }).format(new Date(value))
+  return formatSlot12(hhmm)
 }
 
 export function formatSlot12(hhmm: string) {

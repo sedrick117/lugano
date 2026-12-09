@@ -23,7 +23,10 @@ function enviarMensajeWhatsApp(string $telefono, string $texto, ?string $bridgeU
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT        => 15,
         CURLOPT_NOPROXY        => '127.0.0.1,localhost',
-        CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+        CURLOPT_HTTPHEADER     => array_filter([
+            'Content-Type: application/json',
+            getenv('WA_BRIDGE_TOKEN') ? 'X-Bridge-Token: ' . getenv('WA_BRIDGE_TOKEN') : null,
+        ]),
         CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
     ]);
 

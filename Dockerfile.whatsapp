@@ -1,6 +1,6 @@
 FROM node:20-alpine
 
-RUN apk add --no-cache php83 php83-curl git ca-certificates
+RUN apk add --no-cache php83 php83-curl php83-mbstring git ca-certificates
 
 WORKDIR /app/whatsapp-bridge
 COPY whatsapp-bridge/package*.json ./

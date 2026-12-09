@@ -39,6 +39,10 @@ func openTestDB(t *testing.T) *pgxpool.Pool {
 		"00006_quotes.sql",
 		"00007_operations.sql",
 		"00008_settings_and_audit.sql",
+		"00009_whatsapp_notifications.sql",
+		"00010_demo_ticket_whatsapp.sql",
+		"00011_floor_layout.sql",
+		"00012_reservation_changes.sql",
 	} {
 		raw, err := os.ReadFile("../../platform/db/migrations/" + file)
 		if err != nil {
@@ -49,6 +53,12 @@ func openTestDB(t *testing.T) *pgxpool.Pool {
 		up = strings.ReplaceAll(up, "CREATE TABLE", "CREATE TEMP TABLE")
 		if _, err = pool.Exec(ctx, up); err != nil {
 			t.Fatal(err)
+		}
+		if strings.HasPrefix(file, "00011") {
+			// Las pruebas usan el salón original de 6 mesas.
+			if _, err = pool.Exec(ctx, "DELETE FROM dining_tables WHERE id > 6"); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	return pool

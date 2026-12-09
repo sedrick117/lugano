@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -160,6 +161,50 @@ func (a *Admin) EnsureDefaultUsers(ctx context.Context) ([]SeededCredential, err
 		return nil, err
 	}
 	return seeded, nil
+}
+
+// EnsureListedUsers crea o actualiza usuarios del panel a partir de una lista
+// "usuario|rol|Nombre visible|hash-bcrypt", separada por ";" (variable
+// PANEL_USERS). Solo viajan hashes: ninguna contraseña queda en el código ni
+// en las variables del servidor. Devuelve los usuarios aplicados.
+func (a *Admin) EnsureListedUsers(ctx context.Context, spec string) ([]string, error) {
+	var done []string
+	for _, entry := range strings.Split(spec, ";") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		parts := strings.SplitN(entry, "|", 4)
+		if len(parts) != 4 {
+			return done, fmt.Errorf("PANEL_USERS: se esperaba usuario|rol|nombre|hash en %q", parts[0])
+		}
+		user := strings.ToLower(strings.TrimSpace(parts[0]))
+		role := strings.TrimSpace(parts[1])
+		name := strings.TrimSpace(parts[2])
+		hash := strings.TrimSpace(parts[3])
+		if user == "" || (role != "dueno" && role != "recepcion") || !strings.HasPrefix(hash, "$2") {
+			return done, fmt.Errorf("PANEL_USERS: datos no válidos para %q", user)
+		}
+		if _, err := bcrypt.Cost([]byte(hash)); err != nil {
+			return done, fmt.Errorf("PANEL_USERS: hash no válido para %q", user)
+		}
+		if name == "" {
+			name = user
+		}
+		_, err := a.Pool.Exec(ctx,
+			`INSERT INTO admin_users (username, display_name, role, can_register_manual_payment, password_hash, active)
+			 VALUES ($1, $2, $3, $4, $5, true)
+			 ON CONFLICT (username) DO UPDATE
+			   SET display_name = EXCLUDED.display_name, role = EXCLUDED.role,
+			       can_register_manual_payment = EXCLUDED.can_register_manual_payment,
+			       password_hash = EXCLUDED.password_hash, active = true`,
+			user, name, role, role == "dueno", hash)
+		if err != nil {
+			return done, err
+		}
+		done = append(done, user)
+	}
+	return done, nil
 }
 
 func isHTTPS(r *http.Request) bool {

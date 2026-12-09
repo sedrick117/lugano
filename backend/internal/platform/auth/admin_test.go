@@ -1,6 +1,9 @@
 package auth
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestHashAndVerifyPassword(t *testing.T) {
 	if _, err := HashPassword("short"); err == nil {
@@ -35,5 +38,21 @@ func TestRateLimitWindow(t *testing.T) {
 	}
 	if a.allow() {
 		t.Fatal("el intento 13 dentro del minuto debía bloquearse")
+	}
+}
+
+func TestEnsureListedUsersRejectsBadEntries(t *testing.T) {
+	a := &Admin{}
+	for _, spec := range []string{
+		"solo|dueno|Nombre",
+		"x|jefe|Nombre|$2a$12$abcdefghijklmnopqrstuuJ0Zy7Q0Zy7Q0Zy7Q0Zy7Q0Zy7Q0Zy7Q",
+		"x|dueno|Nombre|texto-plano",
+	} {
+		if _, err := a.EnsureListedUsers(context.Background(), spec); err == nil {
+			t.Errorf("esperaba error para %q", spec)
+		}
+	}
+	if users, err := a.EnsureListedUsers(context.Background(), " ; "); err != nil || len(users) != 0 {
+		t.Fatalf("una lista vacía no debe hacer nada: %v %v", users, err)
 	}
 }

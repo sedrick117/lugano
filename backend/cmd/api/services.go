@@ -42,6 +42,14 @@ func modules(mux *http.ServeMux, pool *pgxpool.Pool, zone *time.Location, resSvc
 		}
 	}
 
+	if spec := os.Getenv("PANEL_USERS"); strings.TrimSpace(spec) != "" {
+		if users, err := admin.EnsureListedUsers(context.Background(), spec); err != nil {
+			log.Print("[panel] usuarios de PANEL_USERS: ", err)
+		} else {
+			log.Printf("[panel] usuarios listos desde PANEL_USERS: %s", strings.Join(users, ", "))
+		}
+	}
+
 	admin.Routes(mux)
 	quotes.API{Pool: pool}.Routes(mux, admin)
 	events.API{Pool: pool, Zone: zone, Now: time.Now}.Routes(mux, admin)

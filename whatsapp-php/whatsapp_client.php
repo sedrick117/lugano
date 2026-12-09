@@ -6,8 +6,12 @@ declare(strict_types=1);
  * Envía un mensaje de WhatsApp usando el puente local (http://127.0.0.1:3001/send).
  * Cuando migres a Meta Cloud API en producción, solo cambias esta función.
  */
-function enviarMensajeWhatsApp(string $telefono, string $texto, string $bridgeUrl = 'http://127.0.0.1:3001/send'): array
+function enviarMensajeWhatsApp(string $telefono, string $texto, ?string $bridgeUrl = null): array
 {
+    if ($bridgeUrl === null || $bridgeUrl === '') {
+        $base = rtrim((string) (getenv('WA_BRIDGE_URL') ?: 'http://127.0.0.1:3001'), '/');
+        $bridgeUrl = $base . '/send';
+    }
     $payload = [
         'to'   => $telefono,
         'text' => $texto,

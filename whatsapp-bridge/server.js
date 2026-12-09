@@ -8,9 +8,10 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import qrcodeTerminal from 'qrcode-terminal';
 
-const PORT = Number(process.env.WA_BRIDGE_PORT || 3001);
+const PORT = Number(process.env.PORT || process.env.WA_BRIDGE_PORT || 3001);
+const HOST = process.env.WA_BRIDGE_HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const WEBHOOK_URL = process.env.WA_WEBHOOK_URL || 'http://127.0.0.1:8000/webhook.php';
-const AUTH_DIR = './auth_info';
+const AUTH_DIR = process.env.WA_AUTH_DIR || './auth_info';
 
 let sock = null;
 let connectionState = 'connecting';
@@ -200,9 +201,9 @@ const server = http.createServer(async (req, res) => {
   return sendJson(res, 404, { ok: false, error: 'Ruta no encontrada' });
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[Bridge] Escuchando en http://127.0.0.1:${PORT}`);
-  console.log(`[Bridge] QR en navegador: http://127.0.0.1:${PORT}/qr`);
+server.listen(PORT, HOST, () => {
+  console.log(`[Bridge] Escuchando en http://${HOST}:${PORT}`);
+  console.log(`[Bridge] QR en navegador: http://${HOST}:${PORT}/qr`);
   console.log(`[Bridge] Webhook destino: ${WEBHOOK_URL}`);
   startWhatsApp().catch((err) => console.error('[WhatsApp] Error al iniciar:', err));
 });

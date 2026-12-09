@@ -1,0 +1,17 @@
+FROM node:20-alpine
+
+RUN apk add --no-cache php83 php83-curl git ca-certificates
+
+WORKDIR /app/whatsapp-bridge
+COPY whatsapp-bridge/package*.json ./
+RUN npm ci --omit=dev
+COPY whatsapp-bridge/ ./
+RUN mkdir -p /app/whatsapp-bridge/auth_info
+
+WORKDIR /app/whatsapp-php
+COPY whatsapp-php/ ./
+
+WORKDIR /app/whatsapp-bridge
+EXPOSE 8080
+
+CMD ["sh", "-c", "php83 -S 127.0.0.1:8000 -t /app/whatsapp-php >/tmp/php.log 2>&1 & exec node server.js"]
